@@ -1,0 +1,84 @@
+#!/bin/sh
+# Shares the home gateway address between the laptop (main) and the Archer (backup),
+# so the house still has internet when the laptop is off.
+#   main:   answers on the "ready" address while its internet works, and takes the gateway when nobody else has it.
+#   backup: gives the gateway up while "ready" answers, and takes it back when that stops.
+ROLE=$1 GATE=192.168.3.1 READY=192.168.3.6 DEV=br-lan
+CONF=$(sed -n 's/^conf-dir=\([^,]*\).*/\1/p' /var/etc/dnsmasq.conf.* | head -1)/rk-gate.conf
+[ "$ROLE" = main ] && OWN=192.168.3.210 || OWN=192.168.3.5
+good=0 bad=0 n=0
+
+has() { ip -4 addr show dev $DEV | grep -q "inet $1/"; }
+# Asks from this box's own address. An answer to the shared one could go to the other box.
+answers() { ping -q -c1 -W1 -I $OWN "$1" >/dev/null 2>&1; }
+say() { logger -t rk-gate "$*"; }
+
+# Asks for an address nobody uses. Every device hears the question, and learns from it that the gateway is here now.
+announce() { ping -q -c1 -W1 -I $GATE 192.168.3.254 >/dev/null 2>&1; }
+
+# Windows does not learn from that. It does from "I am this address", which Linux sends when the hardware address is set.
+# This also empties the box's own list of neighbours, so it is only for the moment of taking over.
+announce_all() {
+	echo 1 > /proc/sys/net/ipv4/conf/$DEV/arp_notify
+	ip link set $DEV address $(cat /sys/class/net/$DEV/address)
+	announce
+}
+
+# Only the box that has the gateway gives out addresses.
+dhcp() {
+	case $ROLE-$1 in
+		main-on) printf 'dhcp-range=set:home,192.168.3.100,192.168.3.249,255.255.255.0,12h\ndhcp-option=tag:home,3,%s\ndhcp-option=tag:home,6,%s\n' $GATE $GATE > "$CONF" ;;
+		backup-off) echo "no-dhcp-interface=$DEV" > "$CONF" ;;
+		*) rm -f "$CONF" ;;
+	esac
+	/etc/init.d/dnsmasq restart 2>/dev/null
+}
+
+take() {
+	ip addr add $GATE/24 dev $DEV
+	announce_all
+	dhcp on
+	announce_all
+	say "this box is the main router now"
+}
+
+give() {
+	echo 1 > /proc/sys/net/ipv4/conf/$DEV/promote_secondaries   # or the box loses its other address too
+	ip addr del $GATE/24 dev $DEV
+	dhcp off
+	say "the other box is the main router now"
+}
+
+healthy() {
+	pidof dnsmasq >/dev/null || return 1
+	for d in eth0.2 eth0.3; do
+		for t in 1.1.1.1 8.8.8.8; do ping -q -c1 -W2 -I $d $t >/dev/null 2>&1 && return 0; done
+	done
+	return 1
+}
+
+count() { if "$@"; then good=$((good + 1)) bad=0; else bad=$((bad + 1)) good=0; fi; }
+
+stop_main() {
+	ip addr del $READY/32 dev $DEV 2>/dev/null
+	has $GATE && give
+}
+
+if [ "$ROLE" = main ]; then
+	trap 'stop_main; exit 0' TERM INT
+	touch /tmp/rk-unsent   # the Archer may have missed a change
+	while sleep 2; do
+		count healthy
+		n=$((n + 1)); [ $((n % 15)) = 0 ] && [ -f /tmp/rk-unsent ] && { rk-sync & }
+		if [ $bad -ge 5 ]; then has $READY && stop_main; continue; fi
+		has $READY || { [ $good -ge 5 ] && ip addr add $READY/32 dev $DEV; continue; }
+		if has $GATE; then [ $((n % 5)) = 0 ] && announce
+		elif ! answers $GATE; then take; fi
+	done
+else
+	while sleep 2; do
+		count answers $READY
+		if has $GATE; then [ $good -ge 2 ] && give
+		elif [ $bad -ge 3 ] && ! answers $GATE; then take; fi
+	done
+fi

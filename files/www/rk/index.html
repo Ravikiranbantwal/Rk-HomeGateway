@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RK-Router</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --ground: #e4ece9; --tile: #fff; --ink: #14233a; --soft: #4d5d72; --rule: #dbe4e4; --chip: #e4ece9; --link: #12407a; --brick: #a32d18;
+  --enamel: #12407a; --pale: #c9daf0; --marigold: #f2a900; --down: #cf8d00; --up: #5aa0f0;
+  --sign: Bahnschrift, "DIN Alternate", "Avenir Next Condensed", "Roboto Condensed", sans-serif-condensed, sans-serif;
+  --side: clamp(1rem, 3vw, 2.5rem);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) { :root { --ground: #101d30; --tile: #1a2b45; --ink: #e9eff7; --soft: #a9b9cd; --rule: #2b3f5c; --chip: #2b3f5c; --link: #a8cbf7; --brick: #ff9d88; } }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { min-height: 100vh; background: var(--ground); color: var(--ink); font: 1rem/1.45 system-ui, sans-serif; }
+ul { padding: 0; list-style: none; }
+button { min-height: 2.75rem; padding: 0 .875rem; border: 0; border-radius: 6px; background: none; color: inherit; font: 600 .9375rem/1.1 system-ui, sans-serif; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--marigold); outline-offset: 2px; }
+
+.band { display: grid; grid-template: "title leave" auto "speed speed" auto "graph graph" auto / 1fr auto; gap: 1rem; padding-top: 1.25rem; background: var(--enamel); color: #fff; }
+.title { grid-area: title; padding-left: var(--side); }
+h1 { font: 700 2rem/1.05 var(--sign); }
+#line { padding-top: .25rem; color: var(--pale); }
+#lines { display: flex; flex-wrap: wrap; gap: .625rem 2rem; padding-top: .75rem; font-size: .875rem; font-variant-numeric: tabular-nums; }
+#lines strong { font: 700 1.0625rem/1.2 var(--sign); }
+#lines p { color: var(--pale); }
+#lines li { padding-left: .75rem; border-left: 3px solid var(--pale); }
+#lines .used { border-color: var(--marigold); }
+#lines .down { border-color: #ff9d88; }
+#lines .down span { color: #ffb8a8; font-weight: 600; }
+.leave { grid-area: leave; align-self: start; margin-right: calc(var(--side) - .875rem); color: var(--pale); }
+.leave:hover { color: #fff; }
+.speed { grid-area: speed; display: flex; gap: 2rem; padding: 0 var(--side); }
+.speed dt { display: flex; align-items: center; gap: .5rem; color: var(--pale); font-size: .875rem; }
+.speed dt::before { content: ""; width: 1rem; height: 3px; border-radius: 2px; background: var(--down); }
+.speed .to dt::before { background: var(--up); }
+.speed dd { min-width: 5.5rem; font: 700 2.25rem/1.1 var(--sign); font-variant-numeric: tabular-nums; }
+.speed small { font-size: 1rem; font-weight: 400; color: var(--pale); }
+figure { --graph: 5.5rem; grid-area: graph; position: relative; }
+svg.graph { display: block; width: 100%; height: var(--graph); overflow: hidden; touch-action: pan-y; }
+.graph path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.graph .area { fill: #fff; fill-opacity: .1; }
+.graph .from { stroke: var(--down); }
+.graph .to { stroke: var(--up); }
+.graph line { stroke: #fff; vector-effect: non-scaling-stroke; }
+.graph .grid { stroke-opacity: .16; }
+.scale { position: absolute; left: var(--side); top: calc(var(--graph) * .1 + 2px); color: var(--pale); font-size: .75rem; line-height: 1; pointer-events: none; }
+#half { top: calc(var(--graph) * .5375 + 2px); }
+figcaption { padding: .375rem var(--side) .625rem; background: rgb(0 0 0 / .16); color: var(--pale); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.stale .speed, .stale figure { opacity: .45; }
+
+main { display: grid; gap: 2rem; padding: 1.5rem var(--side) 2.5rem; }
+h2 { font: 700 1.5rem/1.1 var(--sign); overflow-wrap: anywhere; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; padding-bottom: .75rem; }
+.head p, .note { color: var(--soft); }
+.head button { align-self: center; margin-left: auto; }
+.tools { display: flex; gap: .5rem; margin-left: auto; }
+.tools button { margin: 0; }
+@media (max-width: 32rem) { .tools { flex-basis: 100%; margin-top: .5rem; } .tools button { flex: 1; } }
+.head button:hover:enabled { background: var(--tile); }
+#paused { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; padding: .875rem 1rem; border-radius: 10px; background: var(--marigold); color: #14233a; font-weight: 600; }
+#paused button { background: #14233a; color: #fff; }
+#boards { display: grid; gap: 2rem; align-items: start; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr)); gap: .75rem; }
+.tile { display: grid; grid-template: "chip who tag" 1fr "heard heard heard" auto "used used used" auto "limits limits limits" auto "actions actions actions" auto / auto 1fr auto; column-gap: .75rem; position: relative; overflow: hidden; background: var(--tile); border-radius: 10px; }
+.chip { grid-area: chip; align-self: center; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin: .875rem 0 .875rem .875rem; border-radius: 50%; background: var(--marigold); color: #14233a; }
+.chip svg { width: 1.375rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.who { grid-area: who; align-self: center; min-width: 0; padding: .75rem 0; }
+.name { min-height: 0; margin: -.25rem 0; padding: .25rem 0; font: 700 1.1875rem/1.2 var(--sign); text-align: left; overflow-wrap: anywhere; }
+.name svg { width: .8125rem; margin-left: .375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .5; }
+.name:hover:enabled svg { opacity: 1; }
+.note { font-size: .875rem; font-variant-numeric: tabular-nums; }
+.tag { grid-area: tag; align-self: start; margin: .875rem .875rem 0 0; padding: .125rem .5rem; border-radius: 4px; background: var(--chip); font: 600 .875rem/1.4 var(--sign); }
+.used-row { grid-area: used; }
+.heard { grid-area: heard; }
+.heard, .used-row { display: flex; align-items: center; gap: .5rem; margin: 0 .875rem .75rem; font-size: .875rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.heard:not([hidden]) + .used-row { margin-top: -.5rem; }
+.used-row .busy { font-weight: 600; }
+.limits { grid-area: limits; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: 0 .875rem .75rem; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.limits p { flex: 1 1 9rem; }
+.limits button, .head button { min-height: 2.25rem; border: 1px solid var(--soft); border-radius: 6px; font-size: .875rem; }
+.limits button:hover:enabled { background: var(--chip); }
+.waiting .limits { font-weight: 600; }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: .875rem; }
+.bars i { width: 4px; height: 25%; border-radius: 1px; background: currentColor; opacity: .22; }
+.bars i:nth-child(2) { height: 50%; } .bars i:nth-child(3) { height: 75%; } .bars i:nth-child(4) { height: 100%; }
+.bars .on { opacity: 1; }
+.weak .bars, .weak .power { color: var(--brick); }
+.routers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .75rem; }
+.router { display: grid; grid-template-columns: 1fr auto; align-items: baseline; align-content: start; gap: .625rem .75rem; padding: .875rem; background: var(--tile); border-radius: 10px; }
+h3 { font: 700 1.1875rem/1.2 var(--sign); }
+.router p, .router dt { color: var(--soft); }
+.router p, .router dl, .router ul { font-size: .875rem; font-variant-numeric: tabular-nums; }
+.router dl, .router ul { grid-column: 1 / -1; display: grid; gap: .25rem; margin: 0; padding-top: .625rem; border-top: 1px solid var(--rule); }
+.router dl div, .router li { display: flex; justify-content: space-between; gap: 1rem; }
+.router li > :first-child { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.router dd, .at { display: flex; flex: none; align-items: center; gap: .5rem; margin: 0; text-align: right; }
+.router .bad { color: var(--brick); }
+.router .advice { grid-column: 1 / -1; }
+.router > div { display: contents; }
+.router button { justify-self: start; min-height: 2.25rem; border: 1px solid var(--soft); font-size: .875rem; }
+.router button:hover:enabled { background: var(--chip); }
+.strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: .75rem; padding: .875rem; border-left: 4px solid var(--marigold); border-radius: 10px; background: var(--tile); }
+.strip p { flex: 1 1 18rem; max-width: 60ch; }
+.strip div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.strip button { border: 1px solid var(--soft); }
+.strip button:hover:enabled { background: var(--chip); }
+.where { margin-left: auto; text-align: right; color: var(--soft); }
+.actions { grid-area: actions; display: flex; border-top: 1px solid var(--rule); }
+.actions button { flex: 1 1 auto; padding: 0 .5rem; border-radius: 0; color: var(--link); }
+.actions button + button { border-left: 1px solid var(--rule); }
+.actions button:hover:enabled { background: var(--chip); }
+.actions button:focus-visible { outline-offset: -3px; }
+.actions .block { color: var(--brick); }
+.out .chip, .kicked .chip, .paused .chip { background: var(--chip); color: var(--soft); }
+.out .name { color: var(--soft); }
+.blocked .chip { background: #a32d18; color: #fff; }
+.left { position: absolute; left: 0; top: 0; height: 4px; background: var(--marigold); transition: width 3s linear; }
+.kicked .left { background: var(--soft); }
+
+.waiting { background: var(--marigold); color: #14233a; }
+.waiting .chip { background: #14233a; color: var(--marigold); }
+.waiting .note, .waiting .where { color: #3a3108; }
+.waiting .weak .bars, .waiting .weak .power { color: inherit; }
+.waiting .tag { background: rgb(0 0 0 / .12); }
+.waiting .actions { flex-wrap: wrap; gap: .5rem; padding: 0 .875rem .875rem; border: 0; }
+.waiting .actions .guest { flex-basis: 26%; }
+.waiting .actions .first, .waiting .actions .block { flex-basis: 40%; }
+.waiting .actions button { border: 2px solid #14233a; border-radius: 6px; color: #14233a; }
+.waiting .actions .first { background: #14233a; color: #fff; }
+.waiting .actions button:hover:enabled { background: #ffc53d; }
+.waiting .actions .first:hover:enabled { background: var(--enamel); }
+.waiting button:focus-visible { outline-color: #fff; }
+
+.pick { display: flex; margin-left: auto; }
+.head .pick button, .head .pick button + button { margin: 0; border-radius: 6px 0 0 6px; }
+.head .pick button + button { border-left: 0; border-radius: 0 6px 6px 0; }
+.head .pick [aria-pressed=true] { background: var(--link); border-color: var(--link); color: var(--tile); }
+.past { display: grid; gap: .75rem; align-items: start; }
+.card { padding: .875rem; background: var(--tile); border-radius: 10px; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.card > p, .rank small, .breaks dd { color: var(--soft); }
+.days { display: flex; gap: 2px; height: 9.5rem; margin-top: .75rem; border-bottom: 1px solid var(--rule); touch-action: pan-y; }
+.days div { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+.days i { width: 100%; max-width: 1.5rem; min-height: 0; border-radius: 4px 4px 0 0; background: var(--link); }
+.days .on i { background: var(--marigold); }
+.dates { display: flex; gap: 2px; padding-top: .25rem; color: var(--soft); font-size: .75rem; }
+.dates span { flex: 1 1 0; min-width: 0; white-space: nowrap; display: flex; justify-content: center; }
+.dates.many span:last-child { justify-content: flex-end; }
+.rank button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; align-items: baseline; width: 100%; padding: .5rem; font-weight: 400; font-size: .875rem; line-height: 1.3; text-align: left; }
+.rank strong { overflow-wrap: anywhere; }
+.rank button:hover, .rank [aria-pressed=true] { background: var(--chip); }
+.rank i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--link); }
+.breaks dl, .breaks ul { display: grid; gap: .25rem; margin: 0; }
+.breaks dt { padding-top: .75rem; font-weight: 600; }
+.breaks dd { margin: 0; }
+.breaks li { display: flex; justify-content: space-between; gap: 1rem; }
+
+.message { padding: 1rem; background: var(--tile); border-radius: 10px; color: var(--soft); }
+.problem { padding: .875rem 1rem; border-radius: 6px; background: #a32d18; color: #fff; font-weight: 600; }
+
+dialog { width: min(24rem, calc(100vw - 2rem)); margin: auto; padding: 0; border: 0; border-radius: 10px; background: var(--tile); color: var(--ink); }
+dialog::backdrop { background: rgb(8 16 30 / .6); }
+dialog form { display: grid; padding: 1.25rem; }
+dialog h2:focus-visible { outline: none; }
+dialog ol { display: grid; gap: .375rem; margin-top: 1rem; padding-left: 1.25rem; }
+#oldagain { margin-top: 1.25rem; border: 1px solid var(--rule); }
+.hint { padding-top: .5rem; font-size: .875rem; }
+dialog p { color: var(--soft); }
+dialog input { border: 1px solid var(--soft); }
+dialog .problem { margin-top: .75rem; overflow-wrap: anywhere; }
+dialog fieldset { display: grid; margin-top: 1.25rem; padding: 0; border: 0; }
+dialog fieldset label { display: flex; align-items: center; gap: .75rem; min-height: 3rem; padding: .375rem 0; border-top: 1px solid var(--rule); cursor: pointer; }
+.hours { display: grid; grid-template-columns: 1fr 1fr 2.75rem; gap: .5rem; padding-bottom: .5rem; }
+.hours input { width: 100%; min-width: 0; padding: 0 .5rem; }
+.hours button { padding: 0; }
+.hours button, #more { border: 1px solid var(--rule); border-radius: 6px; }
+dialog legend { padding: 0 0 .375rem; font-weight: 600; }
+dialog small { display: block; color: var(--soft); font-size: .875rem; line-height: 1.3; }
+dialog [type=checkbox] { flex: none; width: 1.375rem; height: 1.375rem; min-height: 0; margin: 0; accent-color: #12407a; }
+dialog label select { margin-left: auto; flex: none; }
+dialog select { min-height: 3rem; min-width: 0; padding: 0 .5rem; border: 1px solid var(--soft); border-radius: 6px; background: #fff; color: #14233a; font: inherit; color-scheme: light; }
+textarea { min-height: 3rem; padding: .625rem .875rem; border: 1px solid var(--soft); border-radius: 6px; background: #fff; color: #14233a; font: inherit; resize: vertical; color-scheme: light; }
+dialog .actions { grid-area: auto; gap: .5rem; margin-top: 1.25rem; border: 0; }
+dialog .actions button, dialog .actions button + button { border: 1px solid var(--rule); border-radius: 6px; }
+dialog .actions .first { border-color: var(--marigold); background: var(--marigold); color: #14233a; }
+dialog .actions .first:hover:enabled { background: #ffbb1f; }
+
+#door { display: grid; place-content: center; min-height: 100vh; padding: 1rem; background: var(--enamel); color: #fff; }
+#door > * { width: min(22rem, calc(100vw - 2rem)); }
+#door h1 { font-size: 3rem; }
+label { padding: 1.5rem 0 .375rem; }
+input { min-height: 3rem; padding: 0 .875rem; border: 0; border-radius: 6px; background: #fff; color: #14233a; font: inherit; color-scheme: light; }
+#door button { min-height: 3rem; margin-top: .75rem; background: var(--marigold); color: #14233a; font-size: 1.0625rem; }
+#door .problem { margin-top: .75rem; }
+
+@media (min-width: 48rem) {
+  .band { grid-template: "title speed leave" auto "graph graph graph" auto / 1fr auto auto; column-gap: 2rem; }
+  .speed { padding: 0; }
+  h1 { font-size: 2.5rem; }
+  figure { --graph: 8rem; }
+}
+@media (max-width: 71.99rem) { #routers { order: 1; } #history { order: 2; } }   /* below the devices, so a phone shows those first */
+@media (min-width: 72rem) {
+  .past { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr); }
+  #boards.two { grid-template-columns: minmax(0, 3fr) minmax(17rem, 1fr); column-gap: 2.5rem; }
+}
+</style>
+</head>
+<body>
+<form id="door" hidden>
+  <h1>RK-Router</h1>
+  <label for="password">Router password</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <p class="problem" id="refused" role="alert" hidden></p>
+  <button>Log in</button>
+</form>
+<div id="home" hidden>
+  <header class="band">
+    <div class="title"><h1>RK-Router</h1><p id="line" role="status"></p><ul id="lines"></ul></div>
+    <dl class="speed" id="speed">
+      <div><dt>Download</dt><dd><span id="down">0</span> <small>Mbps</small></dd></div>
+      <div class="to"><dt>Upload</dt><dd><span id="up">0</span> <small>Mbps</small></dd></div>
+    </dl>
+    <button class="leave" id="leave">Log out</button>
+    <figure id="graph">
+      <svg class="graph" viewBox="0 0 60 40" preserveAspectRatio="none" role="img" aria-label="Internet speed of the last minute">
+        <line class="grid" x2="60" y1="4" y2="4"/><line class="grid" x2="60" y1="21.5" y2="21.5"/>
+        <g><path class="area"/><path class="from"/><path class="to"/></g><line class="cross" y1="0" y2="40" hidden/>
+      </svg>
+      <span class="scale" id="top"></span><span class="scale" id="half"></span>
+      <figcaption id="caption"></figcaption>
+    </figure>
+  </header>
+  <main>
+    <p class="problem" id="problem" role="alert" hidden></p>
+    <div id="paused" hidden><p role="status"></p><button type="button">Turn it on again</button></div>
+    <section id="gate" hidden><div class="head"><h2>Waiting for you</h2><p role="status"></p></div><ul class="tiles"></ul></section>
+    <section id="routers"><div class="head"><h2>Routers</h2><p role="status"></p><div class="tools"><button type="button" id="listen">Check channels</button><button type="button" id="wifi">Wi-Fi password</button></div></div>
+      <div class="strip" id="change" hidden><p role="status"></p><div></div></div>
+      <div class="strip" id="air" hidden><p role="status"></p><div></div></div>
+      <ul class="routers"></ul></section>
+    <div id="boards"></div>
+    <section id="history" hidden>
+      <div class="head"><h2>History</h2><p></p><div class="pick" role="group" aria-label="Show"><button type="button">7 days</button><button type="button">30 days</button></div></div>
+      <div class="past">
+        <div class="card"><h3 id="whose"></h3><p id="day" role="status"></p><div class="days"></div><div class="dates" aria-hidden="true"></div></div>
+        <ul class="card rank"></ul>
+        <div class="card breaks"><h3>When a line was down</h3><dl></dl></div>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="rename"><form>
+  <h2 tabindex="-1" autofocus>Name and limits</h2>
+  <p id="renamed"></p>
+  <label for="newname">Name</label>
+  <input id="newname" maxlength="32" autocomplete="off">
+  <label for="way">Internet line</label>
+  <select id="way"><option value="">Airtel first, ACT when Airtel is down</option><option value="ACT">ACT first, Airtel when ACT is down</option></select>
+  <fieldset>
+    <legend>Time</legend>
+    <label><span>Internet time for each day<small>Counts the minutes when it is really used</small></span><select id="daily"></select></label>
+    <label><input type="checkbox" id="night"><span>No internet at set hours<small>Every day. The device stays on the Wi-Fi.</small></span></label>
+    <div id="hours"><div class="hours" aria-hidden="true"><span>From</span><span>To</span></div><div id="periods"></div><button type="button" id="more">Add more hours</button></div>
+    <label><input type="checkbox" id="keep"><span>Stays on when you tap Pause all</span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Block on this device</legend>
+    <label><input type="checkbox" id="adult"><span>Adult sites<small>Also makes Google and YouTube hide adult results</small></span></label>
+    <label><input type="checkbox" id="youtube"><span>YouTube<small>The whole app and website</small></span></label>
+    <label><input type="checkbox" id="games"><span>Games<small>Free Fire, BGMI, Roblox, Minecraft and more</small></span></label>
+  </fieldset>
+  <label for="sites">Other websites to block</label>
+  <textarea id="sites" rows="3" placeholder="instagram.com" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+  <p class="hint">Works after about 1 minute. If an app still opens something, close the app and open it again.</p>
+  <p class="problem" id="unnamed" role="alert" hidden></p>
+  <div class="actions"><button type="button" id="cancel">Cancel</button><button class="first">Save</button></div>
+</form></dialog>
+<dialog id="newkey"><form>
+  <h2 tabindex="-1" autofocus>New Wi-Fi password</h2>
+  <p>For Home-WiFi, on all 3 routers. Guest-WiFi stays without a password.</p>
+  <label for="key">New password</label>
+  <input id="key" maxlength="63" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <p class="hint">8 to 63 letters, numbers or signs.</p>
+  <ol><li>First both passwords work. This takes about 2 minutes, with a break of some seconds for devices on the Extender and the Jio box.</li><li>Give every device the new one. Don't forget the TV and other smart devices.</li><li>Then turn the old one off here.</li></ol>
+  <button type="button" id="oldagain">Let the old password work again</button>
+  <p class="problem" id="badkey" role="alert" hidden></p>
+  <div class="actions"><button type="button">Cancel</button><button class="first">Add it</button></div>
+</form></dialog>
+<dialog id="sure"><form>
+  <h2 tabindex="-1" autofocus></h2>
+  <p></p>
+  <p class="problem" role="alert" hidden></p>
+  <div class="actions"><button type="button">Cancel</button><button class="first"></button></div>
+</form></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+let session = sessionStorage.getItem('rk'), timer, page;
+const AWAY = 'Can\'t reach RK-Router. Check that the laptop is on, and that this phone or PC is on your home network.';
+
+async function ask(object, method, args = {}, sid = session) {
+  const reply = await fetch('/ubus', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'call', params: [sid, object, method, args] })
+  }).catch(() => { throw new Error('away'); });
+  const { error, result } = await reply.json();
+  if (error?.code === -32002 || result?.[0] === 6) throw new Error('refused');
+  if (error || result[0]) throw new Error('failed');
+  return result[1];
+}
+
+// Device names come from the devices themselves, so they are only ever added as plain text.
+function el(tag, className, ...inside) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  e.append(...inside);
+  return e;
+}
+
+const signal = dBm => dBm >= -60 ? 'Strong' : dBm >= -72 ? 'Okay' : 'Weak', bars = dBm => dBm >= -60 ? 4 : dBm >= -72 ? 3 : dBm >= -80 ? 2 : 1;
+const power = dBm => `${signal(dBm)}, \u2212${-dBm} dBm`;
+const time = s => s < 60 ? 'Just joined' : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 86400)} days`;
+const span = s => { const m = Math.ceil(s / 60), h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
+const data = b => b < 1e9 ? `${Math.max(.1, b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB` : `${(b / 1e9).toFixed(1)} GB`;
+
+const TAG = { kicked: 'Kicked', blocked: 'Blocked', out: 'Out' };
+const BUTTONS = {
+  waiting: [['Allow', 'allow'], ['Block', 'block'], ['1 hour', 'guest', { minutes: 60 }], ['1 day', 'guest', { minutes: 1440 }], ['1 week', 'guest', { minutes: 10080 }]],
+  guest: [['Allow', 'allow'], ['End now', 'forget'], ['Block', 'block']],
+  in: [['Kick 5 min', 'kick'], ['Pause', 'pause', { on: true }], ['Block', 'block']], out: [['Pause', 'pause', { on: true }], ['Remove', 'forget'], ['Block', 'block']],
+  paused: [['Turn on', 'pause', { on: false }], ['Block', 'block']],
+  kicked: [['Turn back on', 'let_in'], ['Block', 'block']], blocked: [['Unblock', 'let_in']]
+};
+// On the network without a password, everyone is a guest.
+const OPEN_BUTTONS = { ...BUTTONS, waiting: [['30 min', 'guest', { minutes: 30 }], ['1 hour', 'guest', { minutes: 60 }], ['Block', 'block']], guest: [['End now', 'forget'], ['Block', 'block']] };
+const tiles = new Map(), boards = new Map();
+
+// A guess from the name, only for the picture.
+const KINDS = [
+  [/tv|chromecast|fire/i, 'M3 5h18v12H3zM8 20.5h8'],
+  [/phone|oppo|vivo|redmi|galaxy|samsung|oneplus|realme|pixel|android|moto/i, 'M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2'],
+  [/proxmox|server|linux|-vm/i, 'M4 4h16v7H4zM4 13h16v7H4zM7.5 7.5h.01M7.5 16.5h.01'],
+  [/purif|water/i, 'M12 3s6.5 6.8 6.5 11.2a6.5 6.5 0 0 1-13 0C5.5 9.8 12 3 12 3z'],
+  [/pc|laptop|desktop|book|dell/i, 'M4 5h16v11H4zM2 19.5h20'],
+  [/(?:)/, 'M12 19h.01M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 14 0']
+];
+function picture(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', KINDS.find(([names]) => names.test(name || ''))[1]);
+  svg.append(path);
+  return svg;
+}
+
+// Hours without internet: one row for each.
+function addHours(from = '', to = '') {
+  const row = el('div', 'hours', el('input'), el('input'), el('button', '', '\u00d7')), [a, b, x] = row.children;
+  a.type = b.type = 'time'; x.type = 'button'; a.value = from; b.value = to;
+  a.setAttribute('aria-label', 'From'); b.setAttribute('aria-label', 'To'); x.setAttribute('aria-label', 'Remove these hours');
+  x.onclick = () => { row.remove(); showHours($('periods').children.length > 0); };
+  $('periods').append(row);
+}
+function showHours(on) {
+  $('night').checked = on; $('hours').hidden = !on;
+  if (on && !$('periods').children.length) addHours('22:00', '06:00');
+  $('more').hidden = $('periods').children.length > 7;
+}
+
+// The name is a button to change it, and to set what the device may not open.
+const LIMITS = ['adult', 'youtube', 'games'];
+function nameButton(d) {
+  const b = el('button', 'name', d.name || 'No name given'), s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', 'M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4'); s.append(p); b.append(s);
+  b.type = 'button'; b.title = 'Name and limits';
+  b.onclick = () => {
+    $('rename').device = d;
+    $('renamed').textContent = d.address ? `${d.ip}, or in a browser: ${d.address}` : d.ip || `Device ID ${d.mac}`;
+    $('newname').value = d.name || ''; $('unnamed').hidden = true;
+    for (const l of LIMITS) $(l).checked = d.limits.includes(l);
+    $('sites').value = d.sites.join('\n');
+    $('periods').replaceChildren();
+    for (const h of d.off ? d.off.split(' ') : []) addHours(...h.split('-'));
+    showHours(!!d.off);
+    $('daily').replaceChildren(...[...new Set([0, 30, 60, 90, 120, 150, 180, 240, 300, 360, 480, d.daily])].sort((a, b) => a - b).map(m => new Option(m ? span(m * 60) : 'No limit', m)));
+    $('way').value = d.line || '';
+    $('daily').value = d.daily; $('keep').checked = d.keep;
+    $('rename').showModal();
+  };
+  return b;
+}
+
+function button([text, action, more], d, first) {
+  const b = el('button', first ? `${action} first` : action, text);
+  b.type = 'button';
+  b.onclick = () => act(action, d.key, { mac: d.mac, ...(action in { pause: 1, extra: 1 } ? {} : { net: d.net }), ...more });
+  return b;
+}
+
+// A tile stays in place while it is the same, so a tap is never lost when the list updates.
+function tile(d) {
+  const look = JSON.stringify([d.state, d.name, d.allowed, !!d.left, d.until, d.limits, d.sites, d.off, d.daily, d.extra, d.paused, d.line, d.line && actDown]);
+  let t = tiles.get(d.key);
+  if (t?.look !== look) {
+    const more = d.extra.until || d.extra.minutes;
+    const tag = d.state === 'waiting' ? d.wifi : d.paused && (d.state === 'in' || d.state === 'out') ? 'Paused' : d.state === 'in' && (d.left || d.until) && !d.open ? 'Guest' : TAG[d.state];
+    const li = el('li', `tile ${d.state}${d.paused ? ' paused' : ''}`, el('span', 'chip', picture(d.name)), el('div', 'who', nameButton(d), el('p', 'note')));
+    if (tag) li.append(el('span', 'tag', tag));
+    if (d.left || d.kick) li.append(el('span', 'left'));
+    li.append(el('p', 'heard', el('span', 'bars', el('i'), el('i'), el('i'), el('i')), el('span', 'power'), el('span', 'where')), el('p', 'used-row', el('span'), el('span', 'where')), el('div', 'limits', el('p')));
+    if (d.off || d.daily) li.querySelector('.limits').append(button(['+30 min', 'extra', { minutes: 30 }], d), ...(more ? [button(['Take back', 'extra', { minutes: 0 }], d)] : []));
+    li.append(el('div', 'actions', ...(d.open ? OPEN_BUTTONS : BUTTONS)[d.state === 'kicked' ? 'kicked' : d.paused === 'device' && (d.state === 'in' || d.state === 'out') ? 'paused' : d.left || (d.until && d.state !== 'waiting') ? 'guest' : d.state === 'out' && !d.allowed ? 'waiting' : d.state].map((b, i) => button(b, d, !i))));
+    tiles.set(d.key, t = { look, li });
+  }
+  const note = d.state === 'kicked' ? `No internet for ${Math.ceil(d.kick / 60)} min`
+    : d.paused === 'device' && d.state !== 'blocked' ? 'No internet until you turn it on' : d.paused && d.state === 'in' ? 'No internet while all are paused' : d.left ? (d.left < 60 ? 'Less than 1 min left' : `${Math.ceil(d.left / 60)} min left`) : d.until ? `Until ${new Date(d.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+    : d.state === 'in' && d.signal ? `Signal ${signal(d.signal).toLowerCase()}, ${time(d.seconds).toLowerCase()}, ${data(d.bytes)}` : d.ip || `Device ID ${d.mac}`;
+  const n = t.li.querySelector('.note'), left = t.li.querySelector('.left');
+  if (n.textContent !== note) n.textContent = note;
+  if (left) left.style.width = `${Math.min(100, d.state === 'kicked' ? d.kick / 3 : d.left / 36)}%`;
+  const h = d.heard, row = t.li.querySelector('.heard');
+  row.hidden = !h;   // a device on a cable, or not here
+  if (h) {
+    row.classList.toggle('weak', bars(h.signal) < 3);
+    row.querySelectorAll('i').forEach((i, n) => i.classList.toggle('on', n < bars(h.signal)));
+    const text = power(h.signal), where = `${h.box}, ${h.band}`;
+    if (row.children[1].textContent !== text) row.children[1].textContent = text;
+    if (row.children[2].textContent !== where) row.children[2].textContent = where;
+  }
+  const use = t.li.querySelector('.used-row'), today = (d.used?.today || [0, 0]).reduce((a, b) => a + b), [from, to] = (d.used?.now || [0, 0]).map(b => b / 1e6);
+  use.hidden = !today;
+  if (today) {
+    const busy = from + to >= .05, text = d.state !== 'in' ? '' : busy ? `\u2193 ${mbps(from)}  \u2191 ${mbps(to)} Mbps` : 'Idle', sum = `${data(today)} today`;
+    if (use.children[0].textContent !== text) use.children[0].textContent = text;
+    use.children[0].className = busy ? 'busy' : 'where';
+    use.children[0].style.margin = 0;
+    if (use.children[1].textContent !== sum) use.children[1].textContent = sum;
+  }
+  const row2 = t.li.querySelector('.limits'), text = [d.limits.includes('adult') && 'adult sites', d.limits.includes('youtube') && 'YouTube', d.limits.includes('games') && 'games',
+    d.sites.length && (d.sites.length > 2 ? `${d.sites.length} websites` : d.sites.join(', '))].filter(Boolean).join(', ');
+  const clock = t => new Date(`2000-01-01T${t}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const total = span((d.daily + d.extra.minutes) * 60), limits = [d.off && (d.closed ? `No internet now${d.closed === true ? '' : `, until ${clock(d.closed)}`}` : `No internet from ${d.off.split(' ').map(h => h.split('-').map(clock).join(' to ')).join(', ')}`), d.extra.until && `Extra time until ${new Date(d.extra.until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
+    d.daily && (d.rest ? `${span(d.rest)} left of ${total} today` : `Time is up for today (${total})`), d.line && (actDown ? 'Uses Airtel now, because ACT is down' : `Uses ${d.line}`), text && `Blocks ${text}`].filter(Boolean).join('. ');
+  row2.hidden = !limits;
+  if (row2.firstChild.textContent !== limits) row2.firstChild.textContent = limits;
+  return t.li;
+}
+
+function fill(list, rows) {
+  if (rows.length !== list.children.length || rows.some((row, i) => row !== list.children[i])) list.replaceChildren(...rows);
+}
+
+async function act(action, key, args) {
+  const buttons = document.querySelectorAll('main button');
+  buttons.forEach(b => b.disabled = true);
+  try {
+    if (!(await ask('rk', action, args)).ok) throw new Error('failed');
+    await look();
+    tiles.get(key)?.li.querySelector(action === 'extra' ? '.limits button' : '.actions button').focus();
+  } catch (e) {
+    if (e.message === 'refused') return door('You were logged out. Log in again.');
+    $('problem').textContent = 'That didn\'t work, so nothing may have changed. Try again.';
+    $('problem').hidden = false;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+
+function board(w) {
+  let b = boards.get(w.wifi);
+  if (!b) {
+    b = { count: el('p'), list: el('ul', 'tiles') };
+    b.count.setAttribute('role', 'status');
+    b.node = el('section', '', el('div', 'head', el('h2', '', w.wifi), b.count), b.list);
+    if (w.net === 'home') {
+      b.pause = el('button', '', 'Pause all');
+      b.pause.type = 'button'; b.pause.onclick = () => act('pause', null, { house: true, on: true });
+      b.node.firstChild.append(b.pause);
+    }
+    boards.set(w.wifi, b);
+  }
+  if (b.pause) b.pause.hidden = !w.on || w.paused;
+  const n = w.devices.filter(d => d.state === 'in').length;
+  const text = !w.on ? (w.net === 'home' ? 'The Archer is the main router now' : 'Off while the Archer is the main router') : n === 0 ? 'Nobody is in' : n === 1 ? '1 device is in' : `${n} devices are in`;
+  if (b.count.textContent !== text) b.count.textContent = text;
+  const rows = w.devices.filter(d => d.state !== 'waiting').map(tile);
+  if (!w.on && w.net === 'home') rows.unshift(el('li', 'message', 'It uses this list too. New devices show up here when the laptop is the main router again.'));
+  else if (w.on && !rows.length) rows.push(el('li', 'message', w.open ? 'Anyone can join without a password. Internet starts only when you give it.' : `Join ${w.wifi} on a phone and it will show up here.`));
+  fill(b.list, rows);
+  return b.node;
+}
+
+// Tiles slide to their new place, so you can see where a device went.
+function slide(before) {
+  if (still.matches || !before.size) return;
+  for (const [key, { li }] of tiles) {
+    const old = before.get(key), now = li.getBoundingClientRect(), x = old?.left - now.left, y = old?.top - now.top;
+    if (!old) li.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    else if (Math.abs(x) > 1 || Math.abs(y) > 1) li.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  }
+}
+
+// Graph of the last minute. The laptop measures every second: [milliseconds, bits per second down, up]
+let speeds = [], finger = null, beat, actDown = false;
+const mbps = v => v < 9.95 ? v.toFixed(1) : v.toFixed(0);
+
+function line(l, all) {
+  const users = name => new Set(all.filter(d => d.line === name && d.state === 'in').map(d => d.mac)).size;
+  const text = !l.main ? 'The Archer runs the house now' : !l.works ? 'No internet right now. Airtel and ACT don\'t answer.' : l.name === 'ACT' ? 'Internet works through ACT, because Airtel doesn\'t answer' : `Internet works through ${l.name}`;
+  if ($('line').textContent !== text) $('line').textContent = text;
+  $('speed').hidden = $('graph').hidden = !l.main;
+  const when = s => new Date(s * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  $('lines').replaceChildren(...l.both.filter(b => b.watched).map(b => el('li', b.since ? 'down' : l.main && (b.used || users(b.name)) ? 'used' : '',
+    el('strong', '', b.name), ' ', el('span', '', b.since ? 'Down' : `${!l.main ? 'Ready' : b.used ? 'In use' : users(b.name) ? `In use by ${users(b.name)} device${users(b.name) > 1 ? 's' : ''}` : 'Ready'}${b.ms ? `, answers in ${Math.max(1, Math.round(b.ms))} ms` : ''}`),
+    el('p', '', b.since ? `Since ${when(b.since)}` : b.last ? `Last down ${when(b.last)}, for ${b.long < 60 ? `${b.long} s` : ago(b.long)}` : `Not down since ${when(b.watched)}`))));
+}
+
+async function pulse() {
+  clearTimeout(beat);
+  const mine = session, old = speeds.at(-1)?.[0];
+  try {
+    const r = await ask('rk', 'speed');
+    if (session !== mine) return;
+    speeds = r.speeds.map(([t, down, up]) => [t, down / 1e6, up / 1e6]);
+    draw();
+    const step = (speeds.at(-1)?.[0] - old) / 1000;
+    if (step > 0 && step < 4 && !still.matches) document.querySelector('.graph g').animate([{ transform: `translateX(${step}px)` }, { transform: 'none' }], { duration: 950, easing: 'linear' });
+  } catch {}   // look() tells you about problems
+  if (session && !document.hidden) beat = setTimeout(pulse, 1000);
+}
+
+function draw() {
+  if (speeds.length < 2) return $('caption').textContent = 'Measuring the speed';
+  const [end, down, up] = speeds.at(-1), highest = Math.max(...speeds.flatMap(s => [s[1], s[2]]));
+  const top = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000].find(n => n >= highest) || highest;
+  $('down').textContent = mbps(down); $('up').textContent = mbps(up);
+  $('top').textContent = `${top} Mbps`; $('half').textContent = top / 2;
+  // The drawing is 60 wide, one for each second.
+  const x = s => 60 - (end - s[0]) / 1000, path = way => speeds.map((s, i) => `${i ? 'L' : 'M'}${x(s).toFixed(2)} ${(39 - s[way] / top * 35).toFixed(2)}`).join('');
+  const svg = document.querySelector('.graph'), from = path(1);
+  svg.querySelector('.from').setAttribute('d', from); svg.querySelector('.to').setAttribute('d', path(2));
+  svg.querySelector('.area').setAttribute('d', `${from}V40H${x(speeds[0]).toFixed(2)}Z`);
+  const s = finger === null ? null : speeds.reduce((a, b) => Math.abs(x(b) - finger) < Math.abs(x(a) - finger) ? b : a);
+  const cross = svg.querySelector('.cross'), ago = s && Math.round((end - s[0]) / 1000);
+  cross.toggleAttribute('hidden', !s);
+  if (s) { cross.setAttribute('x1', x(s)); cross.setAttribute('x2', x(s)); }
+  $('caption').textContent = s ? `${ago ? `${ago} s ago` : 'Now'}: ${mbps(s[1])} Mbps down, ${mbps(s[2])} Mbps up`
+    : `Whole house, last ${speeds.length < 55 ? `${speeds.length} seconds` : 'minute'}. Highest ${mbps(highest)} Mbps.`;
+}
+
+const meter = dBm => el('span', 'bars', ...[1, 2, 3, 4].map(n => el('i', n <= bars(dBm) ? 'on' : '')));
+
+// One of the three Wi-Fi routers. They stand in a chain: laptop, Archer, Extender, Jio box.
+const ago = s => s < 3600 ? `${Math.max(1, Math.floor(s / 60))} min` : s < 86400 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 86400)} d ${Math.floor(s % 86400 / 3600)} h`;
+const cards = new Map();   // kept, so a tap on a button is never lost
+function router(b, all) {
+  if (!cards.has(b.id)) {
+    const again = el('button', '', 'Restart');
+    again.type = 'button'; again.setAttribute('aria-label', `Restart ${b.name}`);
+    again.onclick = () => sure(`Restart the ${b.name}?`, RESTART[b.name], 'Restart', 'restart', { box: b.id }, b.name);
+    cards.set(b.id, el('li', 'router', el('div'), again));
+  }
+  const card = cards.get(b.id), ok = b.state === 'ok', silent = b.state === 'silent', rows = el('dl'), li = el('div');
+  const row = (label, bad, ...value) => rows.append(el('div', ok && bad ? 'bad' : '', el('dt', '', label), el('dd', '', ...(ok ? value : ['\u2026']))));
+  card.firstChild.replaceWith(li);
+  card.lastChild.hidden = !ok;
+  li.append(el('h3', '', b.name), el('p', silent ? 'bad' : '', silent ? 'No answer' : ok ? `On for ${ago(b.on)}` : b.state === 'restarting' ? 'Restarting' : b.state === 'waits' ? 'Waiting' : 'Asking'));
+  if (silent || b.state === 'restarting' || b.state === 'waits') {
+    li.append(el('p', 'advice', b.state === 'restarting' ? 'This takes about 2 minutes.' : b.state === 'waits' ? `It comes back when the ${b.from} is on again.` : b.name === 'Archer' ? 'Check its power and its cable to the laptop.' : `Check its power. It also needs the ${b.from} to be on.`));
+    return card;
+  }
+  const [five, two] = b.devices;
+  row('Wi-Fi devices', false, five && two ? `${five + two} (${five} on 5 GHz, ${two} on 2.4 GHz)` : five ? `${five} on 5 GHz` : two ? `${two} on 2.4 GHz` : 'None right now');
+  if (b.name === 'Archer') row('Cable to laptop', b.cable < 1000, b.cable < 1000 ? `${b.cable} Mbps, should be 1000` : `${b.cable} Mbps`);
+  else {
+    const dBm = b.link?.signal;
+    row(`Power from ${b.from}`, !dBm || bars(dBm) < 3, ...(dBm ? [meter(dBm), power(dBm)] : ['No link']));
+    row('Link speed', false, b.link ? `${b.link.speed} Mbps` : 'No link');
+  }
+  const [free, whole] = (b.memory || [0, 0]).map(kB => Math.round(kB / 1024));
+  row('Memory free', free < whole * .12, `${free} of ${whole} MB`);
+  if (b.name !== 'Archer') row('Wi-Fi chip heat', b.heat >= 95, b.heat ? `${b.heat} \u00b0C` : 'Not known');
+  const seen = channels.boxes?.[b.id];
+  if (seen && channels.step === 'done' && channels.age < 86400) row('2.4 GHz channel', false, `${seen.now}, ${seen.busy[seen.now] ?? '?'}% busy`);
+  li.append(rows);
+  const [at, did, why, gone] = b.did || [], bad = TROUBLE[b.trouble];
+  if (ok && bad) li.append(el('p', 'advice bad', `${bad[0]} ${why === b.trouble && gone === 'no' ? 'A restart didn\'t help. Unplug it for 10 seconds.' : 'If that stays, it restarts by itself at 5 in the morning.'}`));
+  else if (ok && did && Date.now() / 1000 - at < 7 * 86400) li.append(el('p', 'advice', `${did === 'wifi' ? 'Turned its Wi-Fi off and on' : 'Restarted'} by itself on ${new Date(at * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}, because ${TROUBLE[why]?.[1]}.`));
+  // Who is on it, the strongest first. A device can be on both boards, but it is only at one place.
+  const here = new Map();
+  for (const d of all) if (d.heard?.box === b.name && (!here.has(d.mac) || d.state !== 'out')) here.set(d.mac, d);
+  const others = five + two - here.size;
+  if (ok && (here.size || others > 0)) {
+    const list = el('ul');
+    for (const d of [...here.values()].sort((x, y) => y.heard.signal - x.heard.signal))
+      list.append(el('li', bars(d.heard.signal) < 3 ? 'bad' : '', el('span', '', d.name || d.ip || 'No name given'), el('span', 'at', meter(d.heard.signal), `${d.heard.band}, \u2212${-d.heard.signal} dBm`)));
+    if (others > 0) list.append(el('li', '', el('span', '', `${others} more, not on your list`)));
+    li.append(list);
+  }
+  return card;
+}
+
+// What a router can repair by itself: how it is now, and how it was.
+const TROUBLE = {
+  memory: ['It has little memory left.', 'it had little memory left'],
+  wifi: ['One of its Wi-Fi networks doesn\'t work.', 'one of its Wi-Fi networks didn\'t work'],
+  link: ['It has no good link.', 'it had lost its link']
+};
+const RESTART = {
+  'Archer': 'The internet and the Wi-Fi stop in the whole house for about 2 minutes. This page comes back by itself.',
+  'Extender': 'The Extender and the Jio box have no Wi-Fi for about 2 minutes. Devices near the Archer stay on.',
+  'Jio box': 'It has no Wi-Fi for about 2 minutes. Its devices come back by themselves.'
+};
+const the = box => `the ${box}`, STEPS = {
+  ask: () => 'Checking the routers first.',
+  add: b => `Adding the new Wi-Fi password on ${the(b)}. Nobody is disconnected.`,
+  link: b => `Adding the new Wi-Fi password: ${the(b)} joins with it now. Its devices have a break of some seconds.`,
+  back: b => `Taking the new Wi-Fi password back on ${the(b)}.`,
+  drop: b => `Taking the new Wi-Fi password back on ${the(b)}.`,
+  only: b => `Turning the old Wi-Fi password off on ${the(b)}. Its devices are gone for a moment.`,
+  again: b => `Letting the old Wi-Fi password work again on ${the(b)}.`,
+  look: () => 'The old Wi-Fi password is off. Looking who is back.'
+};
+const WHY = {
+  silent: b => `No answer from ${the(b)}.`,
+  busy: b => `The ${b} is still busy. Wait a minute.`,
+  failed: b => `It didn't work on ${the(b)}.`,
+  same: () => 'That is the Wi-Fi password you have now.'
+};
+const CHANGES = {
+  only: ['Turn the old one off', () => sure('Turn the old password off?', 'Every device that doesn\'t have the new one loses the Wi-Fi. This page can\'t see which ones those are, but it shows afterwards who is missing, and you can let the old one work again.', 'Turn it off', 'password', { act: 'only' })],
+  cancel: ['Take the new one back', () => sure('Take the new password back?', 'Only the old password works then. Devices that have the new one already lose the Wi-Fi.', 'Take it back', 'password', { act: 'cancel' })],
+  again: ['Let the old one work again', () => act('password', null, { act: 'again' })]
+};
+// What is going on with the Wi-Fi password, and what the owner can do now.
+let said = '';
+function password(r, all) {
+  const p = r.password, second = r.boxes.map(b => b.second), some = second.find(Boolean), fresh = p.age < 600;
+  const failed = p.step === 'stopped' && (WHY[p.why]?.(p.box) ?? 'The routers don\'t have the same Wi-Fi password at the moment.');
+  const names = [...new Set((p.missing || []).map(mac => all.find(d => d.mac === mac)).map(d => d?.name || d?.ip).filter(Boolean))];
+  let text = '', can = [];
+  if (p.busy) text = STEPS[p.step](p.box);
+  else if (some === 'new' && second.every(s => s === 'new') && !(failed && fresh)) { text = 'Both Wi-Fi passwords work now. Give every device the new one. When all have it, turn the old one off.'; can = ['only', 'cancel']; }
+  else if (some === 'new') { text = `${failed || ''} Not all routers are at the same point. Try again.`; can = [(p.act === 'only') !== (p.why === 'mixed') ? 'only' : 'cancel']; if (second.every(s => s === 'new')) can = ['only', 'cancel']; }
+  else if (some === 'old') { text = `${failed && fresh ? failed : ''} The old Wi-Fi password works again too. Give the missing devices the new one, then turn the old one off.`; can = ['only']; }
+  else if (failed && fresh) { text = `${failed} ${p.act === 'new' ? 'Everything is as before.' : 'Try again.'}`; can = p.act === 'new' ? [] : [p.act]; }
+  else if (p.act === 'only' && p.step === 'done' && names.length && p.age < 86400) { text = `Only the new Wi-Fi password works now. Not back yet: ${names.join(', ')}.`; can = ['again']; }
+  else if (p.act === 'only' && p.step === 'done' && fresh) text = 'Only the new Wi-Fi password works now, and everybody is back.';
+  else if (p.act === 'cancel' && p.step === 'done' && fresh) text = 'The new Wi-Fi password is gone. Only the old one works, as before.';
+  $('wifi').hidden = p.busy || Boolean(some) || Boolean(r.air.busy);
+  $('oldagain').hidden = !r.boxes.every(b => b.kept);
+  if (said === text + can) return;
+  said = text + can;
+  $('change').hidden = !text;
+  $('change').firstChild.textContent = text.trim();
+  $('change').lastChild.replaceChildren(...can.map(c => { const b = el('button', '', CHANGES[c][0]); b.type = 'button'; b.onclick = CHANGES[c][1]; return b; }));
+}
+
+// How busy the 2.4 GHz channels are, and a better choice if there is one.
+let channels = {}, heard;
+function air(r) {
+  const c = channels = r.air, name = id => r.boxes.find(b => b.id === id)?.name, all = r.boxes.filter(b => c.boxes?.[b.id]).map(b => [b.id, c.boxes[b.id]]), fresh = c.age < 900;
+  const better = all.filter(([, b]) => +b.now !== b.best), list = all.map(([id, b]) => `${name(id)} ${b.now}`).join(', '), silent = (c.silent || []).map(name);
+  let text = '', change = false;
+  if (c.busy) text = c.act === 'look' ? 'Listening how busy the 2.4 GHz channels are. This takes about half a minute.' : c.box ? `Moving the ${name(c.box)} to channel ${c.boxes[c.box].best}.` : 'Changing the channels.';
+  else if (!fresh) text = '';
+  else if (c.step === 'stopped') text = c.why === 'failed' ? `It didn't work on the ${name(c.box)}, so it is on its old channel again.` : `No answer from the ${name(c.box)}. Check again in some minutes.`;
+  else if (c.step !== 'done') text = 'That was cut off. Check again.';
+  else if (c.act === 'change') text = `Done. The 2.4 GHz channels are now: ${list}.`;
+  else if (!all.length) text = 'No router could listen. Try again.';
+  else if (better.length) { text = `Better 2.4 GHz channels: ${better.map(([id, b]) => `${name(id)} from ${b.now} (${b.busy[b.now] ?? '?'}% busy) to ${b.best} (${b.busy[b.best]}%)`).join(', ')}.`; change = true; }
+  else text = `The 2.4 GHz channels are the best ones already: ${list}. Check again in the evening, when the neighbours use their Wi-Fi more.`;
+  if (text && !c.busy && c.act === 'look' && silent.length && all.length) text += ` No answer from: ${silent.join(', ')}.`;
+  $('listen').hidden = Boolean(c.busy || r.password.busy);
+  if (heard === text) return;
+  heard = text;
+  $('air').hidden = !text;
+  $('air').firstChild.textContent = text;
+  const b = el('button', '', 'Change now');
+  b.type = 'button';
+  b.onclick = () => sure('Change the channels?', `Devices on 2.4 GHz have a break of about 10 seconds: ${better.map(([id]) => name(id)).join(', ')}. The links between the routers and 5 GHz stay on.`, 'Change now', 'channels', { act: 'change' });
+  $('air').lastChild.replaceChildren(...(change ? [b] : []));
+}
+
+function show(r) {
+  for (const w of r.boards) for (const d of w.devices) { d.net = w.net; d.wifi = w.wifi; d.open = w.net === 'guest'; d.key = `${w.wifi} ${d.mac}`; }
+  for (const w of r.boards) { w.open = w.net === 'guest'; w.paused = r.paused; }
+  const stay = r.boards[0].devices.filter(d => d.keep && d.state === 'in').map(d => d.name || d.ip), strip = `The internet is paused for everyone${stay.length ? ` except ${stay.join(', ')}` : ''}.`;
+  $('paused').hidden = !r.paused;
+  if ($('paused').firstChild.textContent !== strip) $('paused').firstChild.textContent = strip;
+  actDown = r.line.both.some(b => b.name === 'ACT' && b.since);
+  const all = r.boards.flatMap(w => w.devices), waiting = all.filter(d => d.state === 'waiting');
+  const before = new Map([...tiles].map(([key, t]) => [key, t.li.getBoundingClientRect()]));
+  document.title = waiting.length ? `(${waiting.length}) RK-Router` : 'RK-Router';
+  $('gate').hidden = !waiting.length;
+  const text = waiting.length === 1 ? '1 device, no internet until you say yes' : `${waiting.length} devices, no internet until you say yes`, count = $('gate').querySelector('[role]');
+  if (count.textContent !== text) count.textContent = text;
+  fill($('gate').querySelector('ul'), waiting.map(tile));
+  for (const key of tiles.keys()) if (!all.some(d => d.key === key)) tiles.delete(key);
+  fill($('boards'), r.boards.map(board));
+  $('boards').className = r.boards.length === 2 ? 'two' : '';
+  const off = r.boxes.filter(b => b.state === 'silent').map(b => b.name), again = r.boxes.filter(b => b.state === 'restarting' || b.state === 'waits').map(b => b.name), state = again.length ? `Restarting: ${again.join(', ')}` : off.length ? `No answer from: ${off.join(', ')}` : r.boxes.every(b => b.state === 'ok') ? 'All 3 are working' : 'Asking them';
+  if ($('routers').querySelector('[role]').textContent !== state) $('routers').querySelector('[role]').textContent = state;
+  air(r);
+  fill($('routers').querySelector('ul'), r.boxes.map(b => router(b, all)));
+  password(r, all);
+  line(r.line, all);
+  slide(before);
+}
+
+// The history of the last days: the whole house, or the device you tap.
+let past, period = 7, whose = null, pastTimer;
+async function loadPast() {
+  clearTimeout(pastTimer);
+  const mine = session;
+  try {
+    const r = await ask('rk', 'history');
+    if (session !== mine) return;
+    past = r; drawPast();
+  } catch {}   // look() tells you about problems
+  if (session) pastTimer = setTimeout(loadPast, past ? 300000 : 5000);
+}
+
+function drawPast() {
+  const [y, m, n] = past.today.split('-').map(Number), key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const days = [...Array(period)].map((_, i) => { const at = new Date(y, m - 1, n - period + 1 + i, 12); return { at, of: past.days[key(at)] }; });
+  const first = Object.keys(past.days).sort()[0].split('-').map(Number), date = (d, more) => d.toLocaleDateString([], { day: 'numeric', month: 'short', ...more });
+  const total = {};
+  for (const { of } of days) for (const mac in of) { const t = total[mac] ??= [0, 0, 0]; of[mac].forEach((v, i) => t[i] += v); }
+  const macs = Object.keys(total).sort((a, b) => total[b][0] + total[b][1] - total[a][0] - total[a][1]);
+  if (whose && !total[whose]) whose = null;
+  const sum = of => (of ? whose ? [of[whose]] : Object.values(of) : []).filter(Boolean).reduce((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], [0, 0, 0]);
+  const values = days.map(d => sum(d.of)), top = Math.max(1, ...values.map(v => v[0] + v[1])), whole = values.reduce((a, b) => a + b[0] + b[1], 0);
+  const box = $('history'), chart = box.querySelector('.days'), say = i => {
+    [...chart.children].forEach((c, k) => c.className = k === i ? 'on' : '');
+    const v = values[i], text = i === undefined ? `${data(whole)} in ${period} days` : `${date(days[i].at, { weekday: 'short' })}: ${v[0] + v[1] ? `${data(v[0])} down, ${data(v[1])} up${whose ? `, used for ${span(v[2])}` : ''}` : 'nothing saved'}`;
+    if ($('day').textContent !== text) $('day').textContent = text;
+  };
+  box.hidden = false;
+  box.querySelector('.head p').textContent = `Since ${date(new Date(first[0], first[1] - 1, first[2]))}`;
+  box.querySelectorAll('.pick button').forEach((b, i) => { b.setAttribute('aria-pressed', period === [7, 30][i]); b.onclick = () => { period = [7, 30][i]; drawPast(); }; });
+  $('whose').textContent = whose ? past.names[whose] : 'Whole house';
+  chart.replaceChildren(...values.map(v => { const bar = el('i'); bar.style.height = `${v[0] + v[1] ? Math.max(2, (v[0] + v[1]) / top * 100) : 0}%`; return el('div', '', bar); }));
+  chart.onpointermove = chart.onpointerdown = e => { const b = chart.getBoundingClientRect(); say(Math.max(0, Math.min(period - 1, Math.floor((e.clientX - b.left) / b.width * period)))); };
+  chart.onpointerleave = () => say();
+  box.querySelector('.dates').replaceChildren(...days.map(({ at }, i) => el('span', '', period === 7 ? date(at, { month: undefined, weekday: 'short' }) : (period - 1 - i) % 7 ? '' : date(at))));
+  box.querySelector('.dates').classList.toggle('many', period === 30);
+  say();
+  const most = macs.length ? total[macs[0]][0] + total[macs[0]][1] : 1;
+  fill(box.querySelector('.rank'), macs.map(mac => {
+    const [down, up, seconds] = total[mac], bar = el('i'), b = el('button', '', el('strong', '', past.names[mac]), el('span', '', data(down + up)), el('small', '', `Used for ${span(seconds)}`), bar);
+    bar.style.width = `${Math.max(1, (down + up) / most * 100)}%`;
+    b.type = 'button'; b.setAttribute('aria-pressed', whose === mac);
+    b.onclick = () => { whose = whose === mac ? null : mac; drawPast(); [...box.querySelectorAll('.rank button')][macs.indexOf(mac)].focus(); };
+    return el('li', '', b);
+  }));
+  const start = days[0].at.setHours(0) / 1000, when = s => new Date(s * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), long = s => s < 60 ? `${s} s` : ago(s);
+  box.querySelector('dl').replaceChildren(...Object.entries(past.lines).flatMap(([name, all]) => {
+    const list = all.filter(([at]) => at >= start).reverse(), sum = list.reduce((a, [, s]) => a + s, 0);
+    return [el('dt', '', name), el('dd', '', list.length ? `${list.length} ${list.length > 1 ? 'times' : 'time'}, ${long(sum)} in total` : `Not down in these ${period} days`),
+      ...(list.length ? [el('dd', '', el('ul', '', ...list.slice(0, 5).map(([at, s]) => el('li', '', el('span', '', when(at)), el('span', '', long(s)))), ...(list.length > 5 ? [el('li', '', `and ${list.length - 5} more`)] : [])))] : [])];
+  }));
+}
+
+function door(text) {
+  clearTimeout(timer); clearTimeout(beat); clearTimeout(pastTimer);
+  session = null; sessionStorage.removeItem('rk');
+  for (const d of document.querySelectorAll('dialog')) if (d.open) d.close();
+  $('home').hidden = true; $('door').hidden = false;
+  $('refused').hidden = !text; $('refused').textContent = text || '';
+}
+
+async function look() {
+  clearTimeout(timer);
+  const mine = session;
+  try {
+    const r = await ask('rk', 'devices');
+    if (session !== mine) return;
+    if (page && page !== r.page) return location.reload();
+    page = r.page;
+    $('door').hidden = true; $('home').hidden = false;
+    show(r); $('problem').hidden = true; $('home').className = '';
+  } catch (e) {
+    if (session !== mine) return;
+    if (e.message === 'refused') return door('You were logged out. Log in again.');
+    $('door').hidden = true; $('home').hidden = false;
+    $('problem').textContent = e.message === 'away' ? Date.now() < soon.until ? soon.text : `${AWAY} This list may be old.` : 'Something went wrong on this page. Refresh it.';
+    $('problem').hidden = false; $('home').className = 'stale';
+  }
+  if (!document.hidden) timer = setTimeout(look, 3000);
+}
+
+$('cancel').onclick = () => $('rename').close();
+// Asks first, then does it.
+let soon = { until: 0 };   // why this page may be gone for some minutes
+function sure(title, text, yes, method, args, box) {
+  const d = $('sure'), [bad, no, first] = [d.querySelector('.problem'), ...d.querySelectorAll('button')];
+  d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; first.textContent = yes; bad.hidden = true; first.disabled = false;
+  no.onclick = () => d.close();
+  d.onsubmit = async event => {
+    event.preventDefault();
+    first.disabled = true; bad.hidden = true;
+    try {
+      const { ok, away } = await ask('rk', method, args);
+      if (away) { bad.textContent = `The ${away} doesn't answer, so nothing was changed. Try again when it is on.`; bad.hidden = false; return; }
+      if (!ok) throw new Error('failed');
+      if (method !== 'channels') soon = { until: Date.now() + 240000, text: box ? `The ${box} is restarting. This page comes back by itself in about 2 minutes.` : `The Wi-Fi password was changed just now. If this phone is not back in a minute, join Home-WiFi with the ${args.act === 'only' ? 'new' : 'old'} one.` };
+      d.close(); await look();
+    } catch (e) {
+      if (e.message === 'refused') return door('You were logged out. Log in again.');
+      bad.textContent = 'That didn\'t work. Try again.'; bad.hidden = false;
+    } finally { first.disabled = false; }
+  };
+  d.showModal();
+}
+$('listen').onclick = () => act('channels', null, { act: 'look' });
+$('wifi').onclick = () => { $('key').value = ''; $('badkey').hidden = true; $('newkey').showModal(); };
+$('newkey').querySelector('.actions button').onclick = () => $('newkey').close();
+$('oldagain').onclick = () => { $('newkey').close(); act('password', null, { act: 'again' }); };
+$('newkey').onsubmit = async event => {
+  event.preventDefault();
+  const key = $('key').value, save = $('newkey').querySelector('.first'), wrong = text => { $('badkey').textContent = text; $('badkey').hidden = false; };
+  if (key.length < 8) return wrong('It needs 8 characters or more.');
+  if (key !== key.trim()) return wrong('It can\'t begin or end with a space.');
+  if (/[^ -~]/.test(key)) return wrong('Use only English letters, numbers and signs.');
+  if (key.includes('"')) return wrong('Leave out the sign ". The routers can\'t use it.');
+  save.disabled = true; $('badkey').hidden = true;
+  try {
+    const { ok, away } = await ask('rk', 'password', { act: 'new', key });
+    if (away) return wrong(`The ${away} doesn't answer, so nothing was changed. Try again when it is on.`);
+    if (!ok) throw new Error('failed');
+    $('newkey').close(); $('key').value = '';
+    await look();
+  } catch (e) {
+    if (e.message === 'refused') return door('You were logged out. Log in again.');
+    wrong('That didn\'t work. Try again.');
+  } finally { save.disabled = false; }
+};
+$('paused').lastChild.onclick = () => act('pause', null, { house: true, on: false });
+$('night').onchange = () => showHours($('night').checked);
+$('more').onclick = () => { addHours(); showHours(true); $('periods').lastChild.firstChild.focus(); };
+function problem(text) {
+  $('unnamed').textContent = text;
+  $('unnamed').hidden = false;
+}
+$('rename').onsubmit = async event => {
+  event.preventDefault();
+  const d = $('rename').device, save = $('rename').querySelector('.first');
+  const times = $('night').checked ? [...$('periods').children].map(r => [r.children[0].value, r.children[1].value]) : [], off = [...new Set(times.map(t => t.join('-')))].sort().join(' ');
+  if (times.flat().includes('')) return problem('Fill in all the hours, or remove the empty ones.');
+  if (times.some(([from, to]) => from === to)) return problem('From and To must be different.');
+  save.disabled = true; $('unnamed').hidden = true;
+  try {
+    const name = $('newname').value.trim(), on = Object.fromEntries(LIMITS.map(l => [l, $(l).checked])), sites = $('sites').value;
+    if (sites.trim() !== d.sites.join('\n') || LIMITS.some(l => on[l] !== d.limits.includes(l))) {
+      const { ok, bad } = await ask('rk', 'limit', { mac: d.mac, ...on, sites });
+      if (bad) return problem(`"${bad}" is not a website name. Write it like instagram.com.`);
+      if (!ok) throw new Error('failed');
+    }
+    if ($('way').value !== (d.line || '') && !(await ask('rk', 'way', { mac: d.mac, act: $('way').value === 'ACT' })).ok) throw new Error('failed');
+    const daily = +$('daily').value, keep = $('keep').checked;
+    if ((off !== (d.off || '') || daily !== d.daily || keep !== d.keep) && !(await ask('rk', 'hours', { mac: d.mac, off, daily, keep })).ok) throw new Error('failed');
+    if (name !== (d.name || '') && !(await ask('rk', 'rename', { mac: d.mac, name })).ok) throw new Error('failed');
+    $('rename').close();
+    await look();
+    tiles.get(d.key)?.li.querySelector('.name').focus();
+  } catch (e) {
+    if (e.message === 'refused') return door('You were logged out. Log in again.');
+    problem('That didn\'t work. Try again.');
+  } finally {
+    save.disabled = false;
+  }
+};
+
+$('door').onsubmit = async event => {
+  event.preventDefault();
+  const button = $('door').querySelector('button');
+  button.disabled = true; $('refused').hidden = true;
+  try {
+    const r = await ask('session', 'login', { username: 'root', password: $('password').value, timeout: 3600 }, '0'.repeat(32));
+    session = r.ubus_rpc_session; sessionStorage.setItem('rk', session);
+    $('password').value = '';
+    await look();
+    pulse(); loadPast();
+  } catch (e) {
+    door(e.message === 'refused' ? 'Wrong password. Use the one you set with passwd on the laptop.' : AWAY);
+  }
+  button.disabled = false;
+};
+$('leave').onclick = () => { ask('session', 'destroy').catch(() => {}); door(); };
+document.querySelector('.graph').onpointermove = e => { const b = e.currentTarget.getBoundingClientRect(); finger = (e.clientX - b.left) / b.width * 60; draw(); };
+document.querySelector('.graph').onpointerleave = () => { finger = null; draw(); };
+document.onvisibilitychange = () => { if (!document.hidden && session) { look(); pulse(); } };
+if (session) { look(); pulse(); loadPast(); } else door();
+</script>
+</body>
+</html>

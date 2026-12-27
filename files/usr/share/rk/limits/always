@@ -1,0 +1,42 @@
+# For every device with limits: ways around them.
+# Other name servers over an encrypted connection. The first three switch off the ones in Firefox and on Apple devices.
+use-application-dns.net
+mask.icloud.com
+mask-h2.icloud.com
+dns.google
+cloudflare-dns.com
+one.one.one.one
+quad9.net
+doh.opendns.com
+nextdns.io
+adguard-dns.com
+dns.adguard.com
+cleanbrowsing.org
+controld.com
+dns.sb
+# VPN apps
+cloudflareclient.com
+nordvpn.com
+expressvpn.com
+protonvpn.com
+protonvpn.ch
+surfshark.com
+windscribe.com
+tunnelbear.com
+hotspotshield.com
+cyberghostvpn.com
+privateinternetaccess.com
+ipvanish.com
+vyprvpn.com
+hide.me
+mullvad.net
+turbovpn.com
+psiphon.ca
+psiphon3.com
+torproject.org
+# Websites that open other websites
+croxyproxy.com
+proxysite.com
+blockaway.net
+kproxy.com
+hidester.com

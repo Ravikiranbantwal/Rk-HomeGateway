@@ -1,0 +1,12 @@
+#!/bin/sh
+# Sets the password of this router's own Wi-Fi and switches the Wi-Fi on. The password is never shown.
+W=wireless.default_radio0
+ask() { printf '%s' "$1" >&2; IFS= read -rs x; echo >&2; printf '%s' "$x"; }
+echo "Wi-Fi name: $(uci get $W.ssid)"
+a=$(ask 'New Wi-Fi password (8 to 63 characters, not shown): ')
+b=$(ask 'Type it again: ')
+[ "$a" = "$b" ] || { echo 'The two are different. Nothing was changed. Type rk-wifi to try again.'; exit 1; }
+if [ ${#a} -lt 8 ] || [ ${#a} -gt 63 ]; then echo 'It must have 8 to 63 characters. Nothing was changed.'; exit 1; fi
+case "$a" in *[!\ -~]*) echo 'Use only normal English letters, numbers and signs. Nothing was changed.'; exit 1 ;; esac
+uci set $W.key="$a"; uci set $W.encryption='psk2+ccmp'; uci set $W.disabled='0'; uci commit wireless
+wifi reload; echo 'Saved. The Wi-Fi is starting, wait 15 seconds.'

@@ -1,0 +1,22 @@
+#!/bin/sh
+. /lib/functions/network.sh
+bad=0; good=0; use=10; drop=30
+while sleep 5; do
+	network_flush_cache
+	D=; G=
+	network_get_device D wan
+	network_get_gateway G wan
+	[ -n "$D" ] && [ -n "$G" ] || continue
+	if ping -q -c1 -W2 -I "$D" 1.1.1.1 >/dev/null 2>&1 ||
+	   ping -q -c1 -W2 -I "$D" 8.8.8.8 >/dev/null 2>&1
+	then good=$((good+1)); bad=0; else bad=$((bad+1)); good=0; fi
+	old=$use
+	[ $bad -ge 3 ] && use=30 && drop=10
+	[ $good -ge 6 ] && use=10 && drop=30
+	ip route add default via "$G" dev "$D" metric $use 2>/dev/null
+	ip route del default via "$G" dev "$D" metric $drop 2>/dev/null
+	[ $use = $old ] && continue
+	echo f > /proc/net/nf_conntrack 2>/dev/null
+	[ $use = 30 ] && logger -t failover "Airtel down, using ACT"
+	[ $use = 10 ] && logger -t failover "Airtel back, using Airtel"
+done

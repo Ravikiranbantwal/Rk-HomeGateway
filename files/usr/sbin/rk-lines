@@ -1,0 +1,36 @@
+#!/bin/sh
+# Checks one internet line every 5 seconds, also when it is not in use, and remembers when it was down. $1 is its card.
+# /tmp/rk-lines/CARD: milliseconds of the answer (- = none), down since (0 = works), last time down, for how many seconds, watched since
+# The last three are also in /etc/rk-lines, which is written only when the line comes back. CARD.log there has every time down.
+# Switching the whole house between the lines is the job of wan-failover. But for devices that use ACT first (see
+# /etc/init.d/rk-lines) the way through it is made here, table 103, only while it works. Without it they go with all others.
+mkdir -p /tmp/rk-lines /etc/rk-lines
+answer() { ping -q -c1 -W2 -I $1 $2 2>/dev/null | sed -n 's|.*= \([0-9.]*\)/.*|\1|p'; }
+open_way() {
+	gate=$(ip -4 route show default | sed -n "s/^default via \([0-9.]*\) dev $1 .*/\1/p" | head -n 1)
+	[ -z "$gate" ] || ip route replace default via $gate dev $1 table 103
+	ip rule | grep -q "lookup 103" || ip rule add fwmark 0x103 lookup 103 pref 103
+}
+bad=0; since=0; kept=/etc/rk-lines/$1
+[ -s $kept ] || echo "0 0 $(date +%s)" > $kept
+read -r last long first < $kept
+while :; do
+	ms=$(answer $1 1.1.1.1); [ -n "$ms" ] || ms=$(answer $1 8.8.8.8)
+	now=$(date +%s)
+	if [ -n "$ms" ]; then
+		if [ $since != 0 ]; then
+			last=$since; long=$((now - since)); since=0
+			echo "$last $long $first" > $kept.new; mv $kept.new $kept
+			{ tail -n 199 $kept.log 2>/dev/null; echo "$last $long"; } > $kept.new; mv $kept.new $kept.log
+			logger -t rk-lines "$1 works again after $long s"
+		fi
+		bad=0
+		[ $1 != eth0.3 ] || open_way $1
+	else
+		[ $bad = 0 ] && start=$now
+		bad=$((bad + 1))
+		[ $bad = 3 ] && { since=$start; [ $1 != eth0.3 ] || ip rule del pref 103 2>/dev/null; logger -t rk-lines "$1 is down"; }
+	fi
+	echo "${ms:--} $since $last $long $first" > /tmp/rk-lines/$1.new; mv /tmp/rk-lines/$1.new /tmp/rk-lines/$1
+	sleep 5
+done

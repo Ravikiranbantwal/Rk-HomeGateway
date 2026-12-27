@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs on the Archer when the laptop sends its list of allowed home devices, one ID on each line.
+# Anything that is not a list of IDs is refused, and so is an empty list: it would cut off the whole house.
+new=$(head -c 6000 | tr 'A-F' 'a-f' | sort -u)
+[ -n "$new" ] && ! echo "$new" | grep -qvE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || { echo refused; exit 1; }
+old=$(for m in $(uci -q get firewall.rk_home.entry); do echo $m; done | sort -u)
+if [ "$new" != "$old" ]; then
+	uci -q delete firewall.rk_home.entry
+	for m in $new; do uci add_list firewall.rk_home.entry=$m; done
+	uci commit firewall
+	logger -t rk-list "new list of allowed home devices: $(echo "$new" | wc -l)"
+fi
+# the running firewall, changed in one step
+{ echo "flush set inet fw4 rk_home"; for m in $new; do echo "add element inet fw4 rk_home { $m }"; done; } | nft -f - && echo ok

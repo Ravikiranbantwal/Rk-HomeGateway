@@ -1,0 +1,16 @@
+{
+	"rk": {
+		"description": "RK-Router page: see who is connected, allow, kick and block",
+		"read": {
+			"ubus": {
+				"rk": [ "devices", "speed", "history" ],
+				"session": [ "destroy" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"rk": [ "allow", "guest", "forget", "kick", "block", "let_in", "rename", "limit", "hours", "extra", "pause", "way", "password", "restart", "channels" ]
+			}
+		}
+	}
+}

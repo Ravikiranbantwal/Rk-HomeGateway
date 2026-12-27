@@ -1,0 +1,14 @@
+# Counts the internet use of each address. After all other rules, so only what really goes through. The RK page turns it into devices.
+table inet rk_use {
+	set down { type ipv4_addr; size 1024; flags dynamic; counter; }
+	set up { type ipv4_addr; size 1024; flags dynamic; counter; }
+	chain forward { type filter hook forward priority filter + 10; policy accept; }
+}
+# Without this, loading the file again would add the rules again, and everything would count double.
+flush chain inet rk_use forward
+table inet rk_use {
+	chain forward {
+		iifname { "eth0.2", "eth0.3" } oifname { "br-lan", "br-guest" } update @down { ip daddr }
+		iifname { "br-lan", "br-guest" } oifname { "eth0.2", "eth0.3" } update @up { ip saddr }
+	}
+}

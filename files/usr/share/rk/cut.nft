@@ -1,0 +1,6 @@
+# A kicked device has no internet for a few minutes, but stays on the Wi-Fi.
+ether saddr @rk_kicked counter jump handle_reject
+# On the home network only devices the owner has allowed reach the internet. The Archer has the same list for when the laptop is off.
+iifname "br-lan" oifname { "eth0.2", "eth0.3" } ether saddr != @rk_home counter jump handle_reject
+# Runs before the rule that lets open connections continue, so a guest's open videos and chats stop too when the hour is over.
+ip saddr 192.168.50.0/24 ether saddr != @rk_allowed counter jump handle_reject

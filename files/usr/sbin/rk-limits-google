@@ -1,0 +1,13 @@
+#!/bin/sh
+# Apps remember addresses, so they do not ask for the name again when a limit is set. This keeps the normal addresses of
+# Google search and YouTube in the firewall table rk_limits, which sends them to the restricted address, or closes them.
+# rk-limits runs it while a device has the limit adult or youtube.
+addresses() { for name in "$@"; do nslookup -type=a $name 127.0.0.1 2>/dev/null | sed '1,/^$/d; s/^Address: \([0-9.]*\)$/\1/p; d'; done | sort -u; }
+while :; do
+	tube=$(addresses www.youtube.com m.youtube.com youtube.com)
+	for ip in $tube; do nft add element inet rk_limits youtube "{ $ip timeout 1d }"; done
+	for ip in $tube $(addresses www.google.com youtubei.googleapis.com youtube.googleapis.com); do
+		[ $ip = 216.239.38.120 ] || nft add element inet rk_limits google "{ $ip timeout 1d }"
+	done
+	[ -n "$tube" ] && sleep 600 || sleep 5
+done 2>/dev/null

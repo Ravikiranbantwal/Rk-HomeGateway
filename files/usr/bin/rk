@@ -1,0 +1,33 @@
+#!/bin/sh
+# Shows what this router found. Only looks, changes nothing. Prints no MAC or serial numbers.
+p() { printf '%-16s %s\n' "$1" "$2"; }
+drv() { basename "$(readlink "$1/driver")" 2>/dev/null; }
+. /etc/openwrt_release
+echo
+p "Name" "$(cat /proc/sys/kernel/hostname)"
+p "System" "$DISTRIB_DESCRIPTION, Linux $(uname -r)"
+p "Computer" "$(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_version 2>/dev/null | tr '\n' ' ')"
+p "Processor" "$(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1), $(grep -c ^processor /proc/cpuinfo) threads"
+p "Memory" "$(awk '/MemTotal/{t=$2}/MemAvail/{a=$2}END{printf "%d MB, %d MB free",t/1024,a/1024}' /proc/meminfo)"
+t=$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1)
+p "Temperature" "${t:+$((t/1000)) C}"
+p "Pendrive space" "$(df -h /overlay | awk 'NR==2{print $4 " free of " $2}')"
+p "Running for" "$(($(cut -d. -f1 /proc/uptime)/60)) minutes"
+echo
+for n in /sys/class/net/*; do
+	[ -e "$n/device" ] && [ ! -e "$n/phy80211" ] || continue
+	if [ "$(cat "$n/carrier" 2>/dev/null)" = 1 ]; then l="cable in, $(cat "$n/speed" 2>/dev/null) Mbps"; else l="no cable"; fi
+	p "Network port" "${n##*/}, driver $(drv "$n/device"), $l"
+done
+for d in /sys/bus/pci/devices/*; do
+	case "$(cat "$d/class")" in 0x0280*) ;; *) continue ;; esac
+	w=$(drv "$d")
+	p "Wi-Fi card" "$(sed 's/0x//' "$d/vendor"):$(sed 's/0x//' "$d/device"), driver ${w:-NOT FOUND}, $(ls /sys/class/ieee80211 2>/dev/null | wc -l) radio ready"
+done
+p "Address" "$(ip -4 -o addr show dev br-lan | awk '{print $4}')"
+if netstat -lnu 2>/dev/null | grep -q ':67 '; then p "Gives addresses" "$([ "$(uci -q get dhcp.lan.ignore)" = 1 ] && echo "only on its own Wi-Fi (safe)" || echo "YES, ON THE CABLE TOO")"; else p "Gives addresses" "no (safe)"; fi
+for i in $(ls /sys/class/net); do
+	[ -e "/sys/class/net/$i/phy80211" ] && p "Own Wi-Fi" "$(iw dev "$i" info | sed -n 's/^\tssid //p'), $(iw dev "$i" station dump | grep -c ^Station) connected"
+done
+if grep -q '^root:[^:]' /etc/shadow; then p "Password" "set"; else p "Password" "NOT SET. Type: passwd"; fi
+echo

@@ -1,0 +1,92 @@
+#!/bin/sh /etc/rc.common
+# Parental control. Each device with limits gets its own small name server, and there the blocked websites do not exist.
+# The RK page saves the limits in /etc/config/rk: list limit (adult, youtube, games) and list site.
+START=96
+USE_PROCD=1
+D=/tmp/rk-limits
+LISTS=/usr/share/rk/limits
+
+block() { sed 's/#.*//; s/[[:space:]]//g; /^$/d; s|.*|local=/&/|' "$@"; }
+
+device() {
+	local limit site mac port
+	config_get limit $1 limit
+	config_get site $1 site
+	[ -n "$limit$site" ] || return 0
+	n=$((n + 1)); port=$((5300 + n)); mac=$(echo ${1#d} | sed 's/../&:/g; s/:$//')
+	{
+		# No IPv6 addresses and no HTTPS hints: both would lead around the fixed addresses below. There is no IPv6 internet here.
+		printf '%s\n' port=$port user=dnsmasq group=dnsmasq pid-file= no-resolv no-hosts local-service cache-size=500 filter-AAAA filter-rr=HTTPS
+		case " $limit " in
+		*" adult "*)   # Cloudflare for Families: no adult sites, and safe search in Google, Bing and DuckDuckGo
+			printf '%s\n' server=1.1.1.3 server=1.0.0.3 server=/lan/127.0.0.1 server=/168.192.in-addr.arpa/127.0.0.1 stop-dns-rebind rebind-domain-ok=/lan/
+			case " $limit " in *" youtube "*) ;; *)   # restrict.youtube.com
+				for name in www.youtube.com m.youtube.com youtubei.googleapis.com youtube.googleapis.com www.youtube-nocookie.com; do
+					echo address=/$name/216.239.38.120
+				done;;
+			esac;;
+		*) echo server=127.0.0.1;;
+		esac
+		block $LISTS/always
+		case " $limit " in *" youtube "*) block $LISTS/youtube;; esac
+		case " $limit " in *" games "*) block $LISTS/games;; esac
+		for name in $site; do echo local=/$name/; done
+	} > $D/$port
+	case " $limit " in *" adult "*) adult="$adult${adult:+, }$mac";; esac
+	case " $limit " in *" youtube "*) tube="$tube${tube:+, }$mac";; esac
+	who="$who${who:+, }$mac"; ports="$ports${ports:+, }$mac : $port"
+	procd_open_instance $1
+	procd_set_param command /usr/sbin/dnsmasq -k -C $D/$port
+	procd_set_param file $D/$port
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}
+
+start_service() {
+	n=0; who=; ports=; adult=; tube=
+	mkdir -p $D
+	config_load rk
+	config_foreach device device
+	{
+		echo "table inet rk_limits"; echo "delete table inet rk_limits"   # in one step with the new one
+		[ $n = 0 ] || cat <<-N
+			table inet rk_limits {
+				map servers { type ether_addr : inet_service; elements = { $ports } }
+				set limited { type ether_addr; elements = { $who } }
+				set adult { type ether_addr; }
+				set no_youtube { type ether_addr; }
+				set google { type ipv4_addr; flags timeout; }
+				set youtube { type ipv4_addr; flags timeout; }
+				chain lookups {
+					type nat hook prerouting priority dstnat - 1; policy accept;
+					iifname { "br-lan", "br-guest" } meta l4proto { tcp, udp } th dport 53 redirect to :ether saddr map @servers
+					ether saddr @adult ip daddr @google tcp dport 443 dnat ip to 216.239.38.120   # it answers for everything of Google
+				}
+				chain ways_around {
+					type filter hook forward priority filter - 1; policy accept;
+					ether saddr != @limited accept
+					tcp flags & (fin | syn | rst | ack) != syn ct state new reject with tcp reset   # connections from before the limits
+					ether saddr @no_youtube ct original ip daddr @youtube reject
+					meta l4proto { tcp, udp } th dport 853 reject
+					ip daddr { 1.1.1.0/30, 1.0.0.0/30, 8.8.8.8, 8.8.4.4, 9.9.9.0/24, 149.112.112.0/24, 208.67.222.0/24, 208.67.220.0/24, 94.140.14.0/24, 94.140.15.0/24 } meta l4proto { tcp, udp } th dport 443 reject
+					udp dport { 443, 1194, 1701, 51820 } reject   # 443: apps then use the normal way, and an open video really stops
+					tcp dport { 1194, 1723 } reject
+				}
+			}
+		N
+		[ -z "$adult" ] || echo "add element inet rk_limits adult { $adult }"
+		[ -z "$tube" ] || echo "add element inet rk_limits no_youtube { $tube }"
+	} > $D/nft
+	nft -f $D/nft
+	[ -n "$adult$tube" ] || return 0
+	procd_open_instance google
+	procd_set_param command /usr/sbin/rk-limits-google
+	procd_set_param env table="$(cut -d' ' -f1 /proc/uptime)"   # the table is new, so this has to start again too
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}
+
+service_stopped() {
+	nft delete table inet rk_limits 2>/dev/null
+	rm -rf $D
+}

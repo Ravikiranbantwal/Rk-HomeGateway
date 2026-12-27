@@ -1,0 +1,9 @@
+#!/bin/sh
+# Asks one Wi-Fi box how it is and how strongly it hears its devices, for 1 minute. $1 is the last number of its address.
+# The RK page starts it again while somebody looks. The key can do only this one thing there (rk-hear).
+export HOME=/root   # the identities of the boxes are kept there
+mkdir -p /tmp/rk-signal; cd /tmp/rk-signal || exit 1
+sleep 20 &   # if the box doesn't answer, don't try more often than this
+timeout 75 ssh -T -i /etc/dropbear/rk_signal root@192.168.3.$1 </dev/null 2>/dev/null |
+	while read -r l; do echo "$l" > $1.new; mv $1.new $1; done
+wait

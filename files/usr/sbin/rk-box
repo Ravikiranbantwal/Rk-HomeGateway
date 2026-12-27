@@ -1,0 +1,135 @@
+#!/bin/sh
+# Runs on a Wi-Fi box when the laptop tells it something (rk-hear passes it on). $1:
+#   add      one more password for the home Wi-Fi, it comes on the input. Both work then, and nobody is dropped
+#   link     this box joins the box before it with the new password
+#   back     with the old one again
+#   drop     only the old password works again
+#   only     only the new password works. The old one is kept in /etc/rk-wifi-old
+#   again    the old one works too, once more
+#   state    what became of it, which second password there is (new, old or -), and a check number of the main and the second one
+#   look     how busy the channels 1, 6 and 11 are here, takes about half a minute. These three don't disturb each other
+#   channel N   moves its 2.4 GHz Wi-Fi to that channel
+#   restart
+#   watch    (not from the laptop, the service rk-watch does this) looks after this box, see below
+# If this box doesn't work with a change within a minute, it goes back to its settings from before by itself.
+W=/etc/config/wireless T=/tmp/rk-box OLD=/etc/rk-wifi-old
+umask 077; mkdir -p $T
+get() { uci -q get wireless.$1; }
+sections() { uci -X -q show wireless | sed -nE "s/^wireless\.($1)=$2$/\1/p"; }
+nets() { for s in $(sections '[^.=]*' wifi-iface); do [ "$(get $s.mode)" = $1 ] && [ -n "$(get $s.key)" ] && echo $s; done; }
+main=$(get $(nets ap | head -n 1).key)
+two=$(sections 'rk(new|old)_[^.=]*' wifi-station); kind=${two:+${two:2:3}}; second=; for s in $two; do second=$(get $s.key); break; done
+radio=$(uci -X -q show wireless | sed -n "s/^wireless\.\(.*\)\.band='2g'$/\1/p" | head -n 1)   # its 2.4 GHz
+links() { for s in $(nets sta); do [ "$(get $s.key)" = "$1" ] && echo $s; done; }
+put() {   # a second password, new or old. It works on each network that has the main one
+	for s in $(nets ap); do [ "$(get $s.key)" = "$main" ] || continue
+		uci set wireless.rk$1_$s=wifi-station; uci add_list wireless.rk$1_$s.iface=$s; uci add_list wireless.rk$1_$s.mac=00:00:00:00:00:00; uci set wireless.rk$1_$s.key="$2"
+	done
+}
+up() { cut -d. -f1 /proc/uptime; }
+running() { for o in $(ubus list 'hostapd.*'); do ubus call $o get_status; done | grep -c '"status": "ENABLED"'; }
+reaches() { [ -z "$(nets sta)" ] || ping -q -c ${1:-1} -W 2 $(ip route | awk '/^default/ { print $3; exit }') >/dev/null 2>&1; }
+works() {   # as many networks as before, and the box before it answers
+	ubus call network.wireless status | grep -q '"pending": true' && return 1
+	[ "$(running)" -ge $n ] || return 1
+	reaches
+}
+settle() {   # works two times in a row, after it had time to begin
+	local end=$(($(up) + 60)) good=0; sleep 8
+	while [ $(up) -lt $end ]; do if works; then good=$((good + 1)); [ $good -lt 2 ] || return 0; else good=0; fi; sleep 2; done; return 1
+}
+use() {
+	cp -p $W $T/before; n=$(running); echo busy $1 > $T/state
+	(	uci commit wireless; wifi reload
+		if settle; then echo ok $1 > $T/state
+		else   # a restart is the last way out, for a radio that is stuck
+			logger -t rk-box "$1 did not work, going back"; cat $T/before > $W; wifi reload; settle || reboot; echo failed $1 > $T/state
+		fi
+		rm -f $T/before
+	) >/dev/null 2>&1 </dev/null &
+	echo ok
+}
+mark() { [ -z "$1" ] && echo - || printf %s "$1" | sha256sum | cut -c1-8; }   # shows if two boxes have the same one
+nothing() { echo ok $1 > $T/state; echo ok; }
+survey() {   # of each channel: how long it listened there, and how long others were sending
+	iw dev $d survey dump | awk 'function out() { if (f) print f, a, b - t - r } /^Survey/ { out(); a = b = t = r = 0 } /frequency:/ { f = $2 } /active time:/ { a = $4 }
+		/channel busy time:/ && !/extension/ { b = $4 } /transmit time:/ { t = $4 } /BSS receive time:/ { r = $5 } END { out() }'
+}
+
+# The watcher looks every 5 minutes. When a trouble is there for 3 looks in a row, it does something about it:
+#   link     the box before it doesn't answer: Wi-Fi off and on, and if that doesn't help in 15 minutes, a restart
+#   wifi     one of its networks is off: Wi-Fi off and on, and if that doesn't help, a restart at 5 in the morning
+#   memory   less than an eighth is free: a restart at 5 in the morning
+# Only one restart for each trouble. If it doesn't help, the box waits for the owner, and the page says so. When the trouble was gone in between, it counts as a new one.
+# /tmp/rk-watch: the trouble it has now. /etc/rk-watch: what it did last: when, wifi or restart, why, and if the trouble is gone since then (yes, no, or - for not known yet)
+NOW=/tmp/rk-watch LAST=/etc/rk-watch
+trouble() {
+	reaches 3 || { echo link; return; }
+	local s n=0; for s in $(sections '[^.=]*' wifi-iface); do [ "$(get $s.mode)" != ap ] || [ "$(get $s.disabled)" = 1 ] || [ "$(get $(get $s.device).disabled)" = 1 ] || n=$((n + 1)); done
+	[ "$(running)" -ge $n ] || { echo wifi; return; }
+	awk '/^MemTotal/ { all = $2 } /^MemAvailable/ { free = $2 } END { if (free * 8 < all) print "memory" }' /proc/meminfo
+}
+repair() {   # wifi or restart. Written down first, so the page can tell why
+	logger -t rk-watch "trouble: $why, so: $1"; echo "$(date +%s) $1 $why -" > $LAST; n=0
+	if [ $1 = wifi ]; then wifi down; sleep 2; wifi up; else sync; sleep 1; reboot; sleep 60; fi
+}
+night() { [ "$(TZ=IST-5:30 date +%H)" = 05 ] && [ "$(date +%s)" -gt 1790000000 ]; }   # and the clock is right
+case $1 in state | restart | watch) ;; *) [ -n "$main" ] && [ -z "$(uci changes wireless)" ] && ! grep -qs busy $T/state || { echo busy; exit 1; };; esac
+case $1 in
+add)
+	IFS= read -r key; [ ${#key} -ge 8 ] && [ ${#key} -le 63 ] || { echo bad; exit 1; }
+	[ "$key" != "$main" ] || { echo same; exit 1; }; [ -z "$two" ] || { echo two; exit 1; }
+	put new "$key"; use add;;
+link) [ "$kind" = new ] || { echo no; exit 1; }; l=$(links "$main"); for s in $l; do uci set wireless.$s.key="$second"; done; [ -z "$l" ] && nothing link || use link;;
+back) l=; [ "$kind" != new ] || l=$(links "$second"); for s in $l; do uci set wireless.$s.key="$main"; done; [ -z "$l" ] && nothing back || use back;;
+drop) [ "$kind" = new ] || { nothing drop; exit; }; [ -z "$(links "$second")" ] || { echo no; exit 1; }; for s in $two; do uci delete wireless.$s; done; use drop;;
+only)
+	[ -n "$two" ] || { nothing only; exit; }
+	if [ $kind = new ]; then
+		[ -z "$(links "$main")" ] || { echo no; exit 1; }
+		printf '%s\n' "$main" > $OLD; for s in $(nets ap); do [ "$(get $s.key)" != "$main" ] || uci set wireless.$s.key="$second"; done
+	fi
+	for s in $two; do uci delete wireless.$s; done; use only;;
+again) [ -s $OLD ] || { echo no; exit 1; }; [ -z "$two" ] || { nothing again; exit; }; IFS= read -r key < $OLD; put old "$key"; use again;;
+state) echo "$(cat $T/state 2>/dev/null || echo ok -) ${kind:--} $(mark "$main") $(mark "$second")";;
+look)
+	d=$(ubus call network.wireless status | jsonfilter -e "@.$radio.interfaces[0].ifname"); [ -n "$d" ] || { echo no; exit 1; }
+	survey > $T/heard; n=0
+	bad=0   # a radio may be busy with something else for a moment
+	while [ $n -lt 15 ]; do
+		if iw dev $d scan freq 2412 2437 2462 ap-force > $T/scan 2>/dev/null; then n=$((n + 1)); survey >> $T/heard
+		else bad=$((bad + 1)); [ $bad -lt 5 ] || { rm -f $T/scan $T/heard; echo no; exit 1; }; fi
+		sleep 1
+	done
+	own=$(for s in $(sections '[^.=]*' wifi-iface); do get $s.ssid; done | sort -u)
+	{	cat $T/heard; echo; echo "$own"; echo
+		awk '/^BSS/ { mac = substr($2, 1, 17) } /freq:/ { f = int($2) } /^\tSSID:/ { sub(/^\tSSID: ?/, ""); print mac, f, $0 }' $T/scan
+	} | awk -v now="$(get $radio.channel)" 'NF == 0 { part++; next }
+		part == 0 {   # some radios add up, others start again with every scan
+			if ($1 in last) { if ($2 <= last[$1]) again[$1] = 1; a[$1] += $2; b[$1] += $3; da[$1] += $2 - last[$1]; db[$1] += $3 - lastb[$1] }
+			last[$1] = $2; lastb[$1] = $3 }
+		part == 1 { own[$0] = 1 }
+		part == 2 { f = $2; mac = $1; sub(/^[^ ]+ [^ ]+ ?/, ""); if (!($0 in own)) others[f]++ }
+		END { for (c = 1; c < 12; c += 5) { f = 2407 + 5 * c; if (!again[f]) { a[f] = da[f]; b[f] = db[f] } p = a[f] > 0 ? 100 * b[f] / a[f] : 0; busy = busy (c > 1 ? ", " : "") "\"" c "\": " int(p < 0 ? 0 : p > 100 ? 100 : p); near = near (c > 1 ? ", " : "") "\"" c "\": " others[f] + 0 }
+			print "{ \"now\": \"" now "\", \"busy\": { " busy " }, \"others\": { " near " } }" }'
+	rm -f $T/scan $T/heard;;
+"channel 1" | "channel 6" | "channel 11") c=${1#* }; [ "$(get $radio.channel)" != $c ] || { nothing channel; exit; }; uci set wireless.$radio.channel=$c; use channel;;
+watch)
+	n=0 was=
+	while sleep ${2:-300}; do
+		grep -qs busy $T/state && continue
+		why=$(trouble); [ "$why" = "$was" ] || n=0; was=$why; n=$((n + 1))
+		at= act= for= gone=yes; [ ! -s $LAST ] || read -r at act for gone < $LAST
+		if [ -z "$why" ]; then rm -f $NOW; [ "$gone" = yes ] || echo "$at $act $for yes" > $LAST; continue; fi
+		[ $n -ge 3 ] || continue
+		echo $why > $NOW; [ "$for" = $why ] && [ "$gone" != yes ] || act=   # what it tried for this trouble
+		case $why-$act in
+		*-restart) [ "$gone" = no ] || echo "$at $act $for no" > $LAST;;
+		link- | wifi-) repair wifi;;
+		link-wifi) repair restart;;
+		*) ! night || repair restart;;
+		esac
+	done;;
+restart) echo ok; (sleep 1; reboot) >/dev/null 2>&1 </dev/null &;;
+*) echo no; exit 1;;
+esac

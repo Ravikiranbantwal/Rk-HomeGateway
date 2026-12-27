@@ -1,0 +1,67 @@
+#!/bin/sh /etc/rc.common
+# Who has no internet right now, from /etc/config/rk. The RK page saves it.
+#   off      no internet at these hours, every day: '14:00-16:00 22:00-06:00'
+#   extra    but until this time (seconds since 1970) the hours don't count
+#   paused   no internet until the owner turns it on again. In 'gate' it is the whole house, except devices with keep or hide
+# /tmp/rk-over has the devices whose time for today is used up. rk.uc counts it.
+# The firewall looks at the clock for every packet, so nothing has to keep running, and open connections stop too.
+START=96
+
+utc() {   # the firewall counts in UTC: minutes since midnight there
+	echo $(((1${1%:*} % 100 * 60 + 1${1#*:} % 100 - zone + 1440) % 1440))
+}
+clock() { printf '"%02d:%02d"' $(($1 / 60)) $(($1 % 60)); }
+id() { echo ${1#d} | sed 's/../&:/g; s/:$//'; }
+
+stays() {
+	local keep hide
+	config_get keep $1 keep; config_get hide $1 hide
+	[ "$keep$hide" = "" ] || echo "$(id $1),"
+}
+
+device() {
+	local off extra paused mac=$(id $1) from to
+	config_get paused $1 paused; config_get off $1 off; config_get extra $1 extra 0
+	if [ "$paused" = 1 ] || grep -qsx $mac /tmp/rk-over; then echo "ether saddr $mac jump closed"; fi
+	[ -n "$off" ] || return 0
+	extra=${extra%% *}
+	[ $extra -le $(date +%s) ] || echo "ether saddr $mac meta time < $extra return"
+	for off in $off; do
+		from=$(utc ${off%-*}); to=$(utc ${off#*-})
+		if [ $from -lt $to ]; then
+			echo "ether saddr $mac meta hour >= $(clock $from) meta hour < $(clock $to) jump closed"
+		else   # over midnight
+			echo "ether saddr $mac meta hour >= $(clock $from) jump closed"
+			[ $to = 0 ] || echo "ether saddr $mac meta hour < $(clock $to) jump closed"
+		fi
+	done
+}
+
+rules() {
+	local z=$(date +%z) devices house
+	zone=$((${z%????}1 * (1${z:1:2} % 100 * 60 + 1${z:3:2} % 100)))
+	config_load rk
+	config_get house gate paused
+	[ "$house" = 1 ] || house=
+	[ -z "$house" ] || house="iifname { \"br-lan\", \"br-guest\" } ether saddr != { $(config_foreach stays device) 02:00:00:00:00:00 } jump closed"
+	devices=$(config_foreach device device)
+	echo "table inet rk_hours"; echo "delete table inet rk_hours"   # in one step with the new one
+	[ -z "$house$devices" ] || cat <<-N
+		table inet rk_hours {
+			chain closed {
+				oifname { "br-lan", "br-guest" } return
+				meta l4proto tcp reject with tcp reset
+				reject
+			}
+			chain hours {
+				type filter hook forward priority filter - 2; policy accept;
+				$house
+				$devices
+			}
+		}
+	N
+}
+
+start() { rules | TZ=UTC0 nft -f -; }
+
+stop() { nft 'table inet rk_hours; delete table inet rk_hours'; }

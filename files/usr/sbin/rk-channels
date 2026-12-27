@@ -1,0 +1,80 @@
+#!/usr/bin/ucode
+// Finds the best 2.4 GHz channel for each Wi-Fi box, for the RK page: rk-channels look|change, and then the boxes.
+//   look     every box listens for half a minute how busy the channels 1, 6 and 11 are at its place
+//   change   the boxes move to the channels that came out best
+// The page reads /tmp/rk-channels.json. 5 GHz stays as it is: the links between the boxes use it, so there all three need the same channel.
+'use strict';
+import { popen, readfile, rename, writefile } from 'fs';
+
+const FILE = '/tmp/rk-channels.json', CHANNELS = [ 1, 6, 11 ], WORTH = 10, SAME = 15;   // percent: what a change must save, and what two boxes on one channel cost
+const act = shift(ARGV);
+let now = { boxes: {} };
+if (act == 'change')
+	now = json(readfile(FILE));
+
+function say(step, box, why) {
+	now = { ...now, act, step, box, why };
+	writefile(`${FILE}.new`, `${now}`);
+	rename(`${FILE}.new`, FILE);
+}
+
+function tell(box, order) {
+	return popen(`HOME=/root timeout 90 ssh -T -i /etc/dropbear/rk_signal root@192.168.3.${box} ${order} </dev/null 2>/dev/null`);
+}
+
+function answer(p) {
+	const text = trim(p.read('all') ?? '');
+	p.close();
+	return text;
+}
+
+// Two boxes on the same channel disturb each other, so that counts too.
+function choose() {
+	const boxes = keys(now.boxes);
+	let best, least;
+	function next(picked, cost) {
+		const box = now.boxes[boxes[length(picked)]];
+		if (!box) {
+			if (least == null || cost < least) {
+				least = cost;
+				best = picked;
+			}
+			return;
+		}
+		for (let c in CHANNELS)
+			next([ ...picked, c ], cost + box.busy[c] + (c == box.now ? 0 : WORTH) + SAME * length(filter(picked, p => p == c)));
+	}
+	next([], 0);
+	for (let i, box in boxes)
+		now.boxes[box].best = best[i];
+}
+
+if (act == 'look') {
+	say('look');
+	const asked = map(ARGV, box => [ box, tell(box, 'look') ]);   // all at the same time
+	for (let a in asked)
+		try { now.boxes[a[0]] = json(answer(a[1])); } catch (e) {}
+	now.silent = filter(ARGV, box => !now.boxes[box]);
+	choose();
+	say('done');
+	exit(0);
+}
+
+for (let box, seen in now.boxes) {
+	if (seen.now == seen.best)
+		continue;
+	say('change', box);
+	let state = answer(tell(box, `'channel ${seen.best}'`));
+	for (let i = 0; state != '' && i < 60; i++) {   // it goes back by itself when that doesn't work
+		sleep(2000);
+		state = answer(tell(box, 'state'));
+		if (match(state, /^(ok|failed) channel /))
+			break;
+	}
+	if (index(state, 'ok channel ') != 0) {
+		say('stopped', box, index(state, 'failed') == 0 ? 'failed' : 'silent');
+		exit(1);
+	}
+	seen.now = seen.best;
+}
+say('done');

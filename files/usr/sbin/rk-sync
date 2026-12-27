@@ -1,0 +1,8 @@
+#!/bin/sh
+# Sends the list of allowed home devices to the Archer, so the same rules hold while the laptop is off.
+# The key can do only this one thing there. If it fails, rk-gate tries again.
+export HOME=/root   # the Archer's identity is kept there, and services start with another home
+exec 9> /tmp/rk-sync.lock; flock 9
+touch /tmp/rk-unsent
+for m in $(uci -q get firewall.rk_home.entry); do echo $m; done |
+	timeout 20 ssh -T -i /etc/dropbear/rk_sync root@192.168.3.5 2>/dev/null | grep -q '^ok' && rm -f /tmp/rk-unsent

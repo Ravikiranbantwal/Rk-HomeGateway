@@ -1,0 +1,4 @@
+# RK-Router: names of blocked devices. The block list itself is in the wireless file.
+
+config gate 'gate'
+	option role 'off'

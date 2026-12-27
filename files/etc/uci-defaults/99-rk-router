@@ -1,0 +1,15 @@
+#!/bin/sh
+# First start only. Keeps this router quiet, so it cannot disturb the home network by accident.
+uci -q batch <<'U'
+set system.@system[0].hostname='RK-Router'
+set system.@system[0].zonename='Asia/Kolkata'
+set system.@system[0].timezone='IST-5:30'
+delete network.lan.ipaddr
+delete network.lan.netmask
+set network.lan.ipaddr='192.168.50.1/24'
+set dhcp.lan.ignore='1'
+delete dhcp.lan.dhcpv6
+delete dhcp.lan.ra
+commit
+U
+exit 0

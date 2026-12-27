@@ -1,0 +1,5 @@
+# The same for the open guest network, which has its own list.
+ip saddr 192.168.60.0/24 ether saddr != @rk_guest counter jump handle_reject
+# 5 Mbps for each guest, each way (640 kbytes a second). After changing it: nft flush set inet fw4 rk_guest_down, and rk_guest_up.
+ip daddr 192.168.60.0/24 update @rk_guest_down { ip daddr limit rate over 640 kbytes/second burst 256 kbytes } counter drop
+ip saddr 192.168.60.0/24 update @rk_guest_up { ip saddr limit rate over 640 kbytes/second burst 256 kbytes } counter drop

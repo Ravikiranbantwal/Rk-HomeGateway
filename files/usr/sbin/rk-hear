@@ -1,0 +1,38 @@
+#!/usr/bin/ucode
+// Runs on a Wi-Fi box when the laptop asks: how the box is, and how strongly it hears each device. One line every 3 seconds, for 1 minute.
+// If the laptop doesn't ask but tells it something, rk-box does that.
+'use strict';
+import * as nl from 'nl80211';
+import { cursor } from 'uci';
+import { glob, readfile, stat, stdout } from 'fs';
+
+const order = getenv('SSH_ORIGINAL_COMMAND');
+if (order)
+	exit(system([ '/usr/sbin/rk-box', order ]));
+
+const c = nl.const;
+const memory = name => +(match(readfile('/proc/meminfo'), regexp(name + ': +([0-9]+)'))?.[1] ?? 0);
+
+for (let n = 0; n < 20; n++) {
+	// on: seconds since its start, memory: free and all in kB, heat: of a Wi-Fi chip, if it has a sensor
+	let box = { on: int(split(readfile('/proc/uptime'), '.')[0]), memory: [ memory('MemAvailable'), memory('MemTotal') ], heat: null, link: null, heard: [], second: null, kept: !!stat('/etc/rk-wifi-old') };
+	box.trouble = trim(readfile('/tmp/rk-watch') ?? '') || null;   // see rk-box watch
+	box.did = readfile('/etc/rk-watch') ? split(trim(readfile('/etc/rk-watch')), ' ') : null;
+	cursor().foreach('wireless', 'wifi-station', w => { box.second ??= match(w['.name'], /^rk(new|old)_/)?.[1]; });   // a second Wi-Fi password
+	for (let f in glob('/sys/class/hwmon/hwmon*/temp1_input'))
+		box.heat = max(box.heat ?? 0, int(+(readfile(f) ?? 0) / 1000)) || null;
+	for (let i in nl.request(c.NL80211_CMD_GET_INTERFACE, c.NLM_F_DUMP, {}) ?? []) {
+		if (!(i.iftype in [ 2, 3 ]))   // 2 = its link to the box before it, 3 = a network it makes for devices
+			continue;
+		for (let s in nl.request(c.NL80211_CMD_GET_STATION, c.NLM_F_DUMP, { dev: i.ifname }) ?? []) {
+			const t = s.sta_info ?? {}, signal = t.signal_avg || t.signal;
+			if (i.iftype == 2)
+				box.link = { signal, speed: int((t.rx_bitrate?.bitrate32 ?? 0) / 10) };
+			else if (t.sta_flags?.[1] & 2)   // knows the password
+				push(box.heard, { mac: s.mac, signal, band: i.wiphy_freq > 4000 ? '5 GHz' : '2.4 GHz', ago: t.inactive_time });
+		}
+	}
+	print(box, '\n');
+	stdout.flush();
+	sleep(3000);
+}

@@ -1,0 +1,15 @@
+# Private things that must never be uploaded
+*backup*/
+*.tar.gz
+*.tgz
+*.img
+*.img.gz
+*.bin
+*.key
+*.pem
+id_*
+rk_sync*
+rk_signal*
+.env
+
+__pycache__/
