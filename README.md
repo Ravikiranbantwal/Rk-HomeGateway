@@ -73,4 +73,6 @@ The Archer is a TP-Link Archer C5 v4. The Extender and the Jio box came from int
 
 ## Licence
 
-There is no open licence yet. You are welcome to read the code and to try the demo. Please ask me before you use it in something else.
+[MIT No Attribution (MIT-0)](LICENSE). Use it, change it, share it or sell it. You don't have to ask me or name me. There is no guarantee: if something breaks, it is your own risk.
+
+This is for the files in this repository. OpenWrt and the other programs it works with have their own licences.
