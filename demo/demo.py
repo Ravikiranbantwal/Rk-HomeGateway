@@ -176,12 +176,13 @@ def door(act, a):
     d['allowed'] = act in ('allow', 'guest', 'kick') or act == 'let_in' and was_kicked
     d['state'] = {'allow': 'in', 'guest': 'in', 'kick': 'kicked', 'block': 'blocked', 'let_in': 'in' if was_kicked else 'waiting', 'forget': 'waiting'}[act]
     d['kicked'] = time.time() + 300
+    had = max(0, (d.get('end') or 0) - time.time())   # a guest who still has time gets it on top
     d['until'], d['end'] = 0, None
     if act == 'guest':
         if a['minutes'] > 60:
             d['until'] = int(time.time()) + 60 * a['minutes']
         else:
-            d['end'] = time.time() + 60 * a['minutes']
+            d['end'] = time.time() + had + 60 * a['minutes']
 
 
 def limit(a):

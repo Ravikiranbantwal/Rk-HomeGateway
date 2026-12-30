@@ -9,7 +9,7 @@ case $SSH_ORIGINAL_COMMAND in
 '') i=0; while [ $i -lt 20 ] && ! gone; do i=$((i + 1)); kind=$(get kind -); [ "$kind" = - ] && k=null || k="\"$kind\""
 	echo "{ \"on\": $(($(up) - $(get boot 0))), \"memory\": [ 1000, 2000 ], \"heat\": null, \"link\": null, \"heard\": [ $(get heard) ], \"second\": $k, \"kept\": $([ -f $D/old ] && echo true || echo false), \"trouble\": $(get trouble null), \"did\": $(get did null) }"; sleep 3; done;;
 state) echo "$(get state 'ok -') $kind $(mark "$main") $(mark "$second")";;
-look) sleep 3; [ -f $D/deaf ] && echo no || cat $D/look;;
+look) sleep 3; [ -f $D/deaf ] && echo no || { [ -f $D/off ] && echo off || cat $D/look; };;
 'channel '*) echo "$b $SSH_ORIGINAL_COMMAND" >> /tmp/fake/orders; r=ok; [ "$(get broken)" != channel ] || r=failed; echo 'busy channel' > $D/state; echo ok; (sleep 3; echo "$r channel" > $D/state) >/dev/null 2>&1 </dev/null &;;
 restart) echo ok; echo $(($(up) + 25)) > $D/down; echo $(($(up) + 15)) > $D/boot;;
 *) a=$SSH_ORIGINAL_COMMAND; echo "$b $a" >> /tmp/fake/orders; r=ok; [ "$(get broken)" != $a ] || r=failed

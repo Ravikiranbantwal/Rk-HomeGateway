@@ -27,7 +27,7 @@ Both have the same list of allowed devices. The laptop sends every change over S
 
 ## Guests stay apart
 
-Guest-WiFi has no password, so it must not touch the home network. Its traffic travels in its own lane (VLAN) from each box to the laptop. Only the laptop has an address there. Its firewall refuses everything from guests to home addresses, and each guest gets at most 5 Mbps. Each box has a different lane, so guests on different boxes can't see each other.
+Guest-WiFi has no password, so it must not touch the home network. Its traffic travels in its own lane (VLAN) from each box to the laptop. Only the laptop has an address there. Its firewall refuses everything from guests to home addresses, and each guest gets at most 10 Mbps. Each box has a different lane, so guests on different boxes can't see each other.
 
 ## A change goes wrong
 

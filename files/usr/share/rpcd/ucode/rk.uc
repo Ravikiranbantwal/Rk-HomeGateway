@@ -674,14 +674,16 @@ function allow(req, until) {
 }
 
 // Internet for 30 minutes or an hour, and on the home Wi-Fi also for a day or a week. After that the device is waiting again.
+// A guest who still has time gets it on top.
 function guest(req) {
 	const mac = valid(req.args.mac), n = net(req), minutes = req.args.minutes;
 	if (minutes in [ 1440, 10080 ] && n == HOUSE && !(mac in allowed(n)))
 		return allow(req, time() + minutes * 60);
-	if (!mac || !(minutes in [ 30, 60 ]) || mac in blocked(n) || mac in allowed(n) || !live_allow(n, true, mac, minutes * 60))
+	const seconds = minutes * 60 + (guests(n)[mac] ?? 0);
+	if (!mac || !(minutes in [ 30, 60 ]) || mac in blocked(n) || mac in allowed(n) || !live_allow(n, true, mac, seconds))
 		return { ok: false };
 
-	save_guest(n, mac, minutes * 60);
+	save_guest(n, mac, seconds);
 	return { ok: !!guests(n)[mac] };
 }
 
@@ -913,13 +915,14 @@ function extra(req) {
 	let had = extras(mac);
 	const hours_end = off ? next_stop(off, max(time(), had.until)) : never, day_end = left === null ? never : time() + left;
 	const until = min(hours_end, day_end) + minutes * 60;
+	const over = left === 0 ? (use?.time?.[mac] ?? 0) - (+uci.get('rk', id(mac), 'daily') + had.minutes) * 60 : 0;   // a limit can be set after more than that was used
 	if (!minutes)
 		uci.delete('rk', id(mac), 'extra');
 	else {
 		if (hours_end < until)
 			had.until = until;
 		if (day_end < until)
-			had.minutes += int((until - day_end + 59) / 60);
+			had.minutes += int((until - day_end + over + 59) / 60);
 		uci.set('rk', id(mac), 'extra', `${had.until} ${today(localtime())} ${had.minutes}`);
 	}
 	uci.commit('rk');

@@ -21,7 +21,7 @@ Open http://127.0.0.1:8080 and log in with any password. All buttons work.
 ## What it does
 
 - **Nobody gets internet without my yes.** A new device waits on the page until I tap Allow, Block, or a visit of an hour, a day or a week.
-- **Guest Wi-Fi in the whole house** without a password. Guests get 30 minutes or an hour, 5 Mbps each, and can't reach anything at home.
+- **Guest Wi-Fi in the whole house** without a password. Guests get 30 minutes or an hour, and 30 minutes more with one tap. Each guest gets 10 Mbps and can't reach anything at home.
 - **Limits for each device:** internet time for each day, hours without internet, Pause, and blocking of adult sites, YouTube, games or any website.
 - **Two internet lines.** When one stops, the other takes over after about 25 seconds.
 - **A backup router.** When the laptop is off, the old router takes over by itself after about 10 seconds, with the same list of allowed devices.

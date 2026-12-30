@@ -332,13 +332,14 @@ const data = b => b < 1e9 ? `${Math.max(.1, b / 1e6).toFixed(b < 1e7 ? 1 : 0)} M
 const TAG = { kicked: 'Kicked', blocked: 'Blocked', out: 'Out' };
 const BUTTONS = {
   waiting: [['Allow', 'allow'], ['Block', 'block'], ['1 hour', 'guest', { minutes: 60 }], ['1 day', 'guest', { minutes: 1440 }], ['1 week', 'guest', { minutes: 10080 }]],
-  guest: [['Allow', 'allow'], ['End now', 'forget'], ['Block', 'block']],
+  guest: [['Allow', 'allow'], ['+30 min', 'guest', { minutes: 30 }], ['End now', 'forget'], ['Block', 'block']],
+  visit: [['Allow', 'allow'], ['End now', 'forget'], ['Block', 'block']],
   in: [['Kick 5 min', 'kick'], ['Pause', 'pause', { on: true }], ['Block', 'block']], out: [['Pause', 'pause', { on: true }], ['Remove', 'forget'], ['Block', 'block']],
   paused: [['Turn on', 'pause', { on: false }], ['Block', 'block']],
   kicked: [['Turn back on', 'let_in'], ['Block', 'block']], blocked: [['Unblock', 'let_in']]
 };
 // On the network without a password, everyone is a guest.
-const OPEN_BUTTONS = { ...BUTTONS, waiting: [['30 min', 'guest', { minutes: 30 }], ['1 hour', 'guest', { minutes: 60 }], ['Block', 'block']], guest: [['End now', 'forget'], ['Block', 'block']] };
+const OPEN_BUTTONS = { ...BUTTONS, waiting: [['30 min', 'guest', { minutes: 30 }], ['1 hour', 'guest', { minutes: 60 }], ['Block', 'block']], guest: [['+30 min', 'guest', { minutes: 30 }], ['End now', 'forget'], ['Block', 'block']] };
 const tiles = new Map(), boards = new Map();
 
 // A guess from the name, only for the picture.
@@ -414,11 +415,11 @@ function tile(d) {
     if (d.left || d.kick) li.append(el('span', 'left'));
     li.append(el('p', 'heard', el('span', 'bars', el('i'), el('i'), el('i'), el('i')), el('span', 'power'), el('span', 'where')), el('p', 'used-row', el('span'), el('span', 'where')), el('div', 'limits', el('p')));
     if (d.off || d.daily) li.querySelector('.limits').append(button(['+30 min', 'extra', { minutes: 30 }], d), ...(more ? [button(['Take back', 'extra', { minutes: 0 }], d)] : []));
-    li.append(el('div', 'actions', ...(d.open ? OPEN_BUTTONS : BUTTONS)[d.state === 'kicked' ? 'kicked' : d.paused === 'device' && (d.state === 'in' || d.state === 'out') ? 'paused' : d.left || (d.until && d.state !== 'waiting') ? 'guest' : d.state === 'out' && !d.allowed ? 'waiting' : d.state].map((b, i) => button(b, d, !i))));
+    li.append(el('div', 'actions', ...(d.open ? OPEN_BUTTONS : BUTTONS)[d.state === 'kicked' ? 'kicked' : d.paused === 'device' && (d.state === 'in' || d.state === 'out') ? 'paused' : d.left ? 'guest' : d.until && d.state !== 'waiting' ? 'visit' : d.state === 'out' && !d.allowed ? 'waiting' : d.state].map((b, i) => button(b, d, !i))));
     tiles.set(d.key, t = { look, li });
   }
   const note = d.state === 'kicked' ? `No internet for ${Math.ceil(d.kick / 60)} min`
-    : d.paused === 'device' && d.state !== 'blocked' ? 'No internet until you turn it on' : d.paused && d.state === 'in' ? 'No internet while all are paused' : d.left ? (d.left < 60 ? 'Less than 1 min left' : `${Math.ceil(d.left / 60)} min left`) : d.until ? `Until ${new Date(d.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+    : d.paused === 'device' && d.state !== 'blocked' ? 'No internet until you turn it on' : d.paused && d.state === 'in' ? 'No internet while all are paused' : d.left ? (d.left < 60 ? 'Less than 1 min left' : `${span(d.left)} left`) : d.until ? `Until ${new Date(d.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
     : d.state === 'in' && d.signal ? `Signal ${signal(d.signal).toLowerCase()}, ${time(d.seconds).toLowerCase()}, ${data(d.bytes)}` : d.ip || `Device ID ${d.mac}`;
   const n = t.li.querySelector('.note'), left = t.li.querySelector('.left');
   if (n.textContent !== note) n.textContent = note;

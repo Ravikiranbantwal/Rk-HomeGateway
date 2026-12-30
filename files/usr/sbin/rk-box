@@ -7,7 +7,7 @@
 #   only     only the new password works. The old one is kept in /etc/rk-wifi-old
 #   again    the old one works too, once more
 #   state    what became of it, which second password there is (new, old or -), and a check number of the main and the second one
-#   look     how busy the channels 1, 6 and 11 are here, takes about half a minute. These three don't disturb each other
+#   look     how busy the channels 1, 6 and 11 are here, takes about half a minute. These three don't disturb each other. Or off, without 2.4 GHz
 #   channel N   moves its 2.4 GHz Wi-Fi to that channel
 #   restart
 #   watch    (not from the laptop, the service rk-watch does this) looks after this box, see below
@@ -93,6 +93,7 @@ only)
 again) [ -s $OLD ] || { echo no; exit 1; }; [ -z "$two" ] || { nothing again; exit; }; IFS= read -r key < $OLD; put old "$key"; use again;;
 state) echo "$(cat $T/state 2>/dev/null || echo ok -) ${kind:--} $(mark "$main") $(mark "$second")";;
 look)
+	[ "$(get $radio.disabled)" != 1 ] || { echo off; exit; }
 	d=$(ubus call network.wireless status | jsonfilter -e "@.$radio.interfaces[0].ifname"); [ -n "$d" ] || { echo no; exit 1; }
 	survey > $T/heard; n=0
 	bad=0   # a radio may be busy with something else for a moment
